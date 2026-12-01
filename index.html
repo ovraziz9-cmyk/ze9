@@ -101,7 +101,7 @@ const tr=(c,cls)=>'<tr'+(cls?' class="'+cls+'"':'')+'>'+c.map(x=>'<td>'+x+'</td>
 const pw=()=>{if(!DATA)return'';const w=[...new Set(Object.keys(DATA.ags).filter(id=>tm(id)==='pre').map(id=>DATA.ags[id].w).filter(Boolean))],x=w.length?w:[DATA.wh].filter(Boolean);return x.length?' ('+x.map(esc).join('، ')+')':''};
 const lbl=p=>p[0]==='pre'?'Pre-Sales'+pw():p[1];
 const PAGES=[['cols','فحص الأعمدة'],['pre','Pre-Sales'],['ret','البيع اليومي والتراكمي'],['del','تقرير الموصلين'],['chips','أهداف الشيبس (ليز)'],['vis','الزيارات المخططة'],['exp','تصدير للنشر'],['set','الأهداف والإعدادات'],['tg','استيراد الأهداف'],['up','استيراد حركة مربح']];
-const VIEW=['pre','ret','chips'];
+const VIEW=['pre','ret','del','chips'];
 function nav(){$('#nav').innerHTML=PAGES.filter(p=>CAN||VIEW.includes(p[0])).map(p=>'<button data-p="'+p[0]+'" class="'+(p[0]===PAGE?'on':'')+'">'+lbl(p)+'</button>').join('');
   document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.p));}
 function go(p){if(!CAN&&!VIEW.includes(p))p=VIEW[0];PAGE=p;nav();
