@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>تقارير مربح — متطلبات 12</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#f6f7f9;--fg:#1c2330;--card:#fff;--bd:#dde1e8;--ac:#0b5fd1;--mut:#667085;--good:#0f8a4b;--bad:#c62828;--warn:#b26a00;--hd:#eef2f8;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12161d;--fg:#e8ecf3;--card:#1b212b;--bd:#2d3644;--ac:#6aa8ff;--mut:#9aa6b8;--good:#4cd48a;--bad:#ff7b7b;--warn:#f0b24a;--hd:#232b38;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#12161d;--fg:#e8ecf3;--card:#1b212b;--bd:#2d3644;--ac:#6aa8ff;--mut:#9aa6b8;--good:#4cd48a;--bad:#ff7b7b;--warn:#f0b24a;--hd:#232b38;color-scheme:dark}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.6 "Segoe UI",Tahoma,Arial,sans-serif}
+header{padding:14px 16px 6px}
+h1{margin:0;font-size:20px}h2{font-size:16px;margin:18px 0 8px}
+.sub{color:var(--mut);font-size:12px}
+nav{display:flex;gap:6px;overflow-x:auto;padding:8px 16px;border-bottom:1px solid var(--bd)}
+nav button{white-space:nowrap;border:1px solid var(--bd);background:var(--card);color:var(--fg);padding:7px 12px;border-radius:8px;cursor:pointer;font:inherit}
+nav button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+main{padding:12px 16px;max-width:1500px;margin:auto}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+select,input[type=number],input[type=file]{font:inherit;background:var(--card);color:var(--fg);border:1px solid var(--bd);border-radius:6px;padding:5px 8px}
+input[type=number]{width:80px}
+.w{overflow-x:auto;border:1px solid var(--bd);border-radius:10px;background:var(--card)}
+table{border-collapse:collapse;width:100%;min-width:900px}
+th,td{padding:6px 9px;border-bottom:1px solid var(--bd);text-align:center;white-space:nowrap}
+th{background:var(--hd);font-weight:600;position:sticky;top:0}
+td:first-child,th:first-child{text-align:right}
+tr.sub td{background:var(--hd);font-weight:700}
+tr.tot td{background:var(--hd);font-weight:700;border-top:2px solid var(--bd)}
+.g{color:var(--good);font-weight:600}.b{color:var(--bad);font-weight:600}.m{color:var(--warn)}
+.na{color:var(--mut);font-size:12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:12px 14px;margin:10px 0}
+.k{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0}
+.k div{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:10px}
+.k b{display:block;font-size:20px}.k span{color:var(--mut);font-size:12px}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px}
+.ok{background:#0f8a4b22;color:var(--good)}.no{background:#c6282822;color:var(--bad)}
+button.p{background:var(--ac);color:#fff;border:0;padding:8px 16px;border-radius:8px;cursor:pointer;font:inherit}
+footer{text-align:center;padding:18px 12px 24px;color:var(--mut);font-size:13px;border-top:1px solid var(--bd);margin-top:20px}
+footer a{color:var(--ac);text-decoration:none;font-weight:600}
+</style></head><body>
+<header><h1>تقارير مربح — المبيعات والتوزيع</h1><div class="sub" id="meta">لا توجد بيانات بعد</div></header>
+<nav id="nav"></nav>
+<main id="main"></main>
+<footer>تم التطوير من قبل <b>عبدالعزيز المشهداني</b> — <a href="https://wa.me/9647849855720" target="_blank" rel="noopener">07849855720 (واتساب)</a></footer>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>Math.round(n||0).toLocaleString('en-US');
+const f1=n=>isFinite(n)?(Math.round(n*10)/10).toLocaleString('en-US'):'—';
+const pc=x=>isFinite(x)?Math.round(x*100)+'%':'—';
+const pcl=(x,t)=>!t?'<span class="na">—</span>':'<span class="'+(x>=1?'g':x>=0.8?'m':'b')+'">'+pc(x)+'</span>';
+const NA='<span class="na" title="العمود غير موجود في حركة مربح">—</span>';
+let DB=null,USER=null,CAN=true,DATA=null,SET={t:{},team:{},wd:25},SEL=null,PAGE='cols';
+const MODE=document.documentElement.dataset.mode||'admin';
+const LS={g(k){try{return localStorage.getItem(k)}catch(e){return null}},s(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+const TEAMS={pre:'Pre-Sales',ret:'مفرد',who:'جملة'};
+const tm=id=>SET.team[id]||'ret';
+const tg=id=>SET.t[id]||{};
+const BR=b=>b==='Pepsi'?'p':b==='Youmy Juice'?'j':b==='Aquafina'?'a':'c';
+const SUB=x=>{const b=String(x.brand_name||''),z=String(x.size||'');if(b==='Lays'||b==='Lays Max')return z==='Small'?'ls':/^med/i.test(z)?'lm':'ll';if(b==='Doritos')return'do';if(b==='Cheetos')return'ch';if(b==='Cheetos Crunchy')return'cr';if(/bugles/i.test(b))return'bu';return''};
+
+/* ---------- التخزين ---------- */
+async function boot(){
+  try{if(window.claude){DB=await claude.use('db');USER=await claude.use('user');}}catch(e){}
+  if(window.claude&&!USER)CAN=false;
+  if(MODE==='view')CAN=false;
+  try{if(USER)CAN=await USER.canEdit();}catch(e){CAN=false}
+  try{
+    if(DB){
+      const a=await DB.doc('app/data').get();if(a.exists)DATA=JSON.parse(a.data().json);
+      const b=await DB.doc('app/settings').get();if(b.exists)SET=Object.assign(SET,JSON.parse(b.data().json));
+    }else{
+      try{const r=await fetch('data.json?'+Date.now());if(r.ok){const J=await r.json();if(J.data)DATA=J.data;if(J.set)SET=Object.assign(SET,J.set)}}catch(e){}
+      if(MODE!=='view'){const a=LS.g('mb_data');if(a)DATA=JSON.parse(a);const b=LS.g('mb_set');if(b)SET=Object.assign(SET,JSON.parse(b))}
+    }
+  }catch(e){}
+  if(DATA)SEL=dates().slice(-1)[0];
+  nav();go(CAN?'cols':VIEW[0]);
+}
+async function save(k,v){
+  const j=JSON.stringify(v);
+  if(DB){await DB.doc('app/'+k).set({json:j})}else LS.s(k==='data'?'mb_data':'mb_set',j);
+}
+
+/* ---------- أدوات ---------- */
+const dates=()=>{const s=new Set();Object.keys(DATA.ag).forEach(k=>s.add(k.split('|')[0]));return[...s].sort()};
+const A0=()=>({p:0,j:0,a:0,c:0,o:0,ls:0,lm:0,ll:0,do:0,ch:0,bu:0,cr:0});
+const tot=o=>o.p+o.j+o.a+o.c;
+function sumAgent(id,upto,only){
+  const r=A0();
+  for(const k in DATA.ag){const[d,a]=k.split('|');if(a!==String(id))continue;
+    if(only?d!==only:d>upto)continue;const o=DATA.ag[k];for(const x in r)r[x]+=(o[x]||0);}
+  return r;
+}
+function tbl(h,rows){return '<div class="w"><table><thead><tr>'+h.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table></div>'}
+const tr=(c,cls)=>'<tr'+(cls?' class="'+cls+'"':'')+'>'+c.map(x=>'<td>'+x+'</td>').join('')+'</tr>';
+
+/* ---------- التنقل ---------- */
+const pw=()=>{if(!DATA)return'';const w=[...new Set(Object.keys(DATA.ags).filter(id=>tm(id)==='pre').map(id=>DATA.ags[id].w).filter(Boolean))],x=w.length?w:[DATA.wh].filter(Boolean);return x.length?' ('+x.map(esc).join('، ')+')':''};
+const lbl=p=>p[0]==='pre'?'Pre-Sales'+pw():p[1];
+const PAGES=[['cols','فحص الأعمدة'],['pre','Pre-Sales'],['ret','البيع اليومي والتراكمي'],['del','تقرير الموصلين'],['chips','أهداف الشيبس (ليز)'],['vis','الزيارات المخططة'],['exp','تصدير للنشر'],['set','الأهداف والإعدادات'],['tg','استيراد الأهداف'],['up','استيراد حركة مربح']];
+const VIEW=['pre','ret','chips'];
+function nav(){$('#nav').innerHTML=PAGES.filter(p=>CAN||VIEW.includes(p[0])).map(p=>'<button data-p="'+p[0]+'" class="'+(p[0]===PAGE?'on':'')+'">'+lbl(p)+'</button>').join('');
+  document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.p));}
+function go(p){if(!CAN&&!VIEW.includes(p))p=VIEW[0];PAGE=p;nav();
+  if(DATA)$('#meta').textContent='آخر استيراد: '+DATA.at.slice(0,16).replace('T',' ')+' — '+fmt(DATA.rows)+' سطر — '+dates()[0]+' إلى '+dates().slice(-1)[0];
+  const m=$('#main');
+  if(!DATA&&p!=='up'&&p!=='cols'){m.innerHTML='<div class="card">لا توجد بيانات. '+(CAN?'اذهب إلى صفحة «استيراد حركة مربح» وارفع الملف.':'بانتظار رفع البيانات من المسؤول.')+'</div>';return}
+  ({cols:pCols,pre:()=>pRep(['pre'],'مبيعات مندوبي Pre-Sales'+pw()),ret:()=>pRep(['ret','who'],'تقرير البيع اليومي والتراكمي'),del:pDel,chips:pChips,vis:pVis,exp:pExp,set:pSet,tg:pTg,up:pUp})[p]();}
+function dayBar(){
+  return '<div class="bar"><label>اليوم: <select id="day">'+dates().map(d=>'<option '+(d===SEL?'selected':'')+'>'+d+'</option>').join('')+'</select></label><span class="sub">الأيام الفعلية حتى هذا اليوم: '+dates().filter(d=>d<=SEL).length+' من '+SET.wd+'</span></div>';
+}
+function bindDay(){const e=$('#day');if(e)e.onchange=()=>{SEL=e.value;go(PAGE)}}
+
+/* ---------- 1) فحص الأعمدة ---------- */
+const NEED=[
+['date','تاريخ الطلب','كل التقارير',1],['order_id','رقم الطلب/الفاتورة','عدد الفواتير',1],['agent_id','كود المندوب','المندوبين',1],['agent_name','اسم المندوب','المندوبين',1],
+['supervisor','المشرف','تجميع المشرفين',1],['delivery_agent','الموصل/السائق','تقرير الموصلين',1],['brand_name','الماركة','عصير / أكوافينا / بيبسي',1],['sold_cases','عدد الصناديق','كل التقارير',1],
+['warehouse','المخزن','تقرير الموصلين',1],['segment','القناة (Retail/Horeca)','تصنيف عام',1],
+['team','نوع المندوب: Pre-Sales / مفرد / جملة','فصل صفحة Pre-Sales عن المفرد (حالياً يُحدد يدوياً من الإعدادات)',0],
+['agent_code','كود المندوب المعروض (مثل بريسيل التاجي -8)','مطابقة أسماء الملفات العربية',0],
+['visit_planned','الزيارات المخططة (لكل مندوب/يوم)','الزيارات المخططة ونسبة الزيارة الكاملة',0],
+['visit_actual','الزيارات الفعلية (لكل مندوب/يوم)','الزيارات الفعلية ونسبة الزيارة الناجحة',0],
+['order_status','حالة الطلب (مسلّم/مرتجع/ملغي)','الطلبات المسلمة والمرتجعة',0],
+['planned_delivery_date','تاريخ التسليم المخطط','الخطة مقابل الواقع (الموصلين)',0],
+['delivery_date','تاريخ التسليم الفعلي','الخطة مقابل الواقع (الموصلين)',0],
+['returned_cases','الصناديق المرتجعة','نسبة الصناديق المرتجعة',0],
+['truck_id','رقم الشاحنة/السيارة','عدد الشاحنات (حالياً = عدد الموصلين المميزين)',0],
+['amount','قيمة السطر (IQD)','أي تقرير بالقيمة',0]];
+function pCols(){
+  const have=DATA?DATA.cols:[];
+  const rows=NEED.map(n=>{const ok=have.includes(n[0]);return tr([esc(n[0])+' <span class="sub">'+esc(n[1])+'</span>',esc(n[2]),ok?'<span class="tag ok">موجود</span>':(n[3]?'<span class="tag no">غير موجود في الملف</span>':'<span class="tag no">ناقص — يجب إضافته</span>')])});
+  const miss=NEED.filter(n=>!have.includes(n[0])).length;
+  $('#main').innerHTML='<h2>الأعمدة المطلوبة في حركة مربح</h2><div class="card">'+(DATA?'الأعمدة الناقصة: <b>'+miss+'</b>. أضف الأعمدة الناقصة لملف حركة مربح ثم أعد الاستيراد وستتفعل الأعمدة المرتبطة بها تلقائياً.':'ارفع الملف أولاً لمعرفة حالة الأعمدة (صفحة الاستيراد).')+'</div>'+tbl(['العمود','يُستخدم في','الحالة'],rows);
+}
+
+/* ---------- 2+3) تقارير المندوبين ---------- */
+function pRep(teams,title){
+  const D=dates().filter(d=>d<=SEL),n=D.length,wd=Math.max(SET.wd,n);
+  const ids=Object.keys(DATA.ags).filter(id=>teams.includes(tm(id)));
+  const sups={};ids.forEach(id=>{(sups[DATA.ags[id].s]=sups[DATA.ags[id].s]||[]).push(id)});
+  const H=['المندوب','هدف بيبسي اليومي','بيبسي: مباع اليوم','النسبة','الفواتير','معدل الفاتورة','الزيارات (مخطط/فعلي)','عصير: هدف/مباع','أكوافينا: هدف/مباع','الهدف لتاريخه','المحقق لتاريخه','النسبة','الفرق','الهدف الشهري','المتبقي','المطلوب يومياً','معدل البيع اليومي'];
+  const calc=id=>{const t=tg(id),d=sumAgent(id,0,SEL),c=sumAgent(id,SEL);const dt=+t.d||0,mt=+t.m||dt*SET.wd,td=dt*n;
+    return{id,dt,mt,td,sd:d.p,od:d.o,jd:d.j,ad:d.a,jt:+t.j||0,at:+t.a||0,sc:c.p,rem:Math.max(mt-c.p,0),days:Math.max(wd-n,0),vp:visTo(id,SEL)}};
+  const row=(r,name,cls)=>tr([esc(name),r.dt?fmt(r.dt):NA,fmt(r.sd),pcl(r.sd/r.dt,r.dt),fmt(r.od),r.od?f1(r.sd/r.od):'—',r.vp?fmt(r.vp)+' / '+NA:NA,
+    (r.jt?fmt(r.jt):'—')+' / '+fmt(r.jd),(r.at?fmt(r.at):'—')+' / '+fmt(r.ad),
+    r.td?fmt(r.td):NA,fmt(r.sc),pcl(r.sc/r.td,r.td),r.td?'<span class="'+(r.sc>=r.td?'g':'b')+'">'+fmt(r.sc-r.td)+'</span>':'—',
+    r.mt?fmt(r.mt):NA,r.mt?fmt(r.rem):'—',r.mt&&r.days?fmt(r.rem/r.days):'—',f1(r.sc/n)],cls);
+  const out=[],all=[];
+  Object.keys(sups).sort().forEach(s=>{
+    const rs=sups[s].map(calc);rs.forEach(r=>out.push(row(r,DATA.ags[r.id].n)));
+    const g=rs.reduce((a,r)=>{for(const k in r)if(k!=='id')a[k]=(a[k]||0)+r[k];return a},{});all.push(g);
+    out.push(row(g,'مجموع المشرف '+s,'sub'));});
+  if(all.length){const g=all.reduce((a,r)=>{for(const k in r)a[k]=(a[k]||0)+r[k];return a},{});out.push(row(g,'الإجمالي الكلي','tot'));
+    var K='<div class="k"><div><b>'+fmt(g.sd)+'</b><span>مباع اليوم (صندوق)</span></div><div><b>'+fmt(g.sc)+'</b><span>المحقق لتاريخه</span></div><div><b>'+(g.td?pc(g.sc/g.td):'—')+'</b><span>نسبة التحقيق لتاريخه</span></div><div><b>'+fmt(g.od)+'</b><span>فواتير اليوم</span></div></div>';}
+  const none=!ids.length?'<div class="card">لا يوجد مندوبون مصنّفون في هذه الفئة. صنّفهم من صفحة «الأهداف والإعدادات».</div>':'';
+  $('#main').innerHTML='<h2>'+title+'</h2>'+dayBar()+(K||'')+none+(ids.length?tbl(H,out):'')+'<p class="sub">الهدف يُدخل من صفحة الإعدادات. الزيارات تحتاج الأعمدة visit_planned / visit_actual في حركة مربح.</p>';bindDay();
+}
+
+/* ---------- 4) الموصلين ---------- */
+function pDel(){
+  const D=dates(),by={};
+  for(const k in DATA.dl){const[d,a]=k.split('|');const o=by[d]=by[d]||{t:0,o:0,c:0};o.t++;o.o+=DATA.dl[k].o;o.c+=DATA.dl[k].c}
+  const rows=D.map(d=>{const o=by[d];return tr([d,NA,NA,fmt(o.o),fmt(o.c),f1(o.c/o.o),fmt(o.t),f1(o.o/o.t),fmt(o.c/o.t),NA,NA])});
+  const T=D.reduce((a,d)=>{a.o+=by[d].o;a.c+=by[d].c;a.t+=by[d].t;return a},{o:0,c:0,t:0});
+  rows.push(tr(['الإجمالي',NA,NA,fmt(T.o),fmt(T.c),f1(T.c/T.o),fmt(T.t/D.length)+' (متوسط)',f1(T.o/T.t),fmt(T.c/T.t),NA,NA],'tot'));
+  const dd=Object.keys(DATA.dl).filter(k=>k.startsWith(SEL+'|')).map(k=>[k.split('|')[1],DATA.dl[k]]).sort((a,b)=>b[1].c-a[1].c);
+  $('#main').innerHTML='<h2>تقرير الموصلين — المخزن: '+esc(DATA.wh||'')+'</h2>'+dayBar()+
+   tbl(['التاريخ','الطلبات المخطط تسليمها','صناديق الخطة','الطلبات المسلمة','إجمالي الصناديق','متوسط حجم التسليم','عدد الشاحنات','متوسط الطلبات/شاحنة','متوسط الصناديق/شاحنة','الطلبات المرتجعة','الصناديق المرتجعة'],rows)+
+   '<h2>تفاصيل الموصلين ليوم '+SEL+'</h2>'+tbl(['الموصل','الطلبات','الصناديق','متوسط الصناديق/طلب'],dd.map(x=>tr([esc(x[0]),fmt(x[1].o),fmt(x[1].c),f1(x[1].c/x[1].o)])))+
+   '<p class="sub">الخطة والمرتجعات تحتاج الأعمدة order_status / planned_delivery_date / returned_cases. عدد الشاحنات حالياً = عدد الموصلين المميزين باليوم.</p>';bindDay();
+}
+
+/* ---------- 5) الأهداف ---------- */
+function pSet(){
+  const ids=DATA?Object.keys(DATA.ags).sort((a,b)=>DATA.ags[a].s.localeCompare(DATA.ags[b].s)):[];
+  const dis=CAN?'':'disabled';
+  const rows=ids.map(id=>{const t=tg(id);return tr([esc(DATA.ags[id].n),esc(DATA.ags[id].s),
+   '<select data-id="'+id+'" data-f="team" '+dis+'>'+Object.keys(TEAMS).map(k=>'<option value="'+k+'" '+(tm(id)===k?'selected':'')+'>'+TEAMS[k]+'</option>').join('')+'</select>',
+   ...['d','m','j','a'].map(f=>'<input type="number" min="0" data-id="'+id+'" data-f="'+f+'" value="'+(t[f]||'')+'" '+dis+'>')])});
+  $('#main').innerHTML='<h2>الأهداف وتصنيف المندوبين</h2><div class="card">أيام العمل في الشهر: <input type="number" id="wd" value="'+SET.wd+'" '+dis+'> '+(CAN?'<button class="p" id="sv">حفظ</button>':'<span class="sub">العرض فقط — التعديل للمسؤول</span>')+'</div>'+
+   (ids.length?tbl(['المندوب','المشرف','النوع','الهدف اليومي','الهدف الشهري (اختياري)','هدف العصير اليومي','هدف أكوافينا اليومي'],rows):'<div class="card">ارفع البيانات أولاً.</div>');
+  const b=$('#sv');if(b)b.onclick=async()=>{
+    SET.wd=+$('#wd').value||25;
+    document.querySelectorAll('#main [data-id]').forEach(e=>{const id=e.dataset.id,f=e.dataset.f;if(f==='team')SET.team[id]=e.value;else{(SET.t[id]=SET.t[id]||{})[f]=+e.value||0}});
+    try{await save('settings',SET);b.textContent='تم الحفظ ✓'}catch(e){b.textContent='تعذر الحفظ'}};
+}
+
+/* ---------- 6) الاستيراد ---------- */
+function dk(v){if(v instanceof Date)return new Date(v.getTime()-v.getTimezoneOffset()*60000).toISOString().slice(0,10);
+  if(typeof v==='number')return new Date(Math.round((v-25569)*864e5)).toISOString().slice(0,10);return String(v).slice(0,10)}
+function pUp(){
+  $('#main').innerHTML='<h2>استيراد حركة مربح</h2><div class="card">'+(CAN?'<p>اختر ملف <b>حركة_مربح.xlsx</b> (ورقة Query result). يُحسب الملخص داخل المتصفح ويُحفظ ليشاهده الآخرون.</p><input type="file" id="fl" accept=".xlsx,.xls,.csv"><p id="st" class="sub"></p>':'الاستيراد متاح للمسؤول فقط. أنت في وضع المشاهدة.')+'</div>';
+  const f=$('#fl');if(!f)return;
+  f.onchange=()=>{const file=f.files[0];if(!file)return;$('#st').textContent='جاري القراءة...';
+    const r=new FileReader();r.onload=()=>setTimeout(()=>{try{
+      const wb=XLSX.read(r.result,{type:'array',cellDates:true});
+      const ws=wb.Sheets['Query result']||wb.Sheets[wb.SheetNames.find(n=>{const x=XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,range:0});return x[0]&&x[0].includes('order_id')})]||wb.Sheets[wb.SheetNames[0]];
+      const rows=XLSX.utils.sheet_to_json(ws,{raw:true});if(!rows.length)throw new Error('الملف فارغ');
+      const ag={},ags={},dl={},seen=new Set(),seenD=new Set();let wh='';
+      rows.forEach(x=>{const d=dk(x.date),a=x.agent_id||0,n=+x.sold_cases||0,k=d+'|'+a;wh=x.warehouse||wh;
+        ags[a]=ags[a]||{n:x.agent_name||'غير محدد',s:x.supervisor||'بدون مشرف',g:x.segment||'',w:x.warehouse||''};
+        const o=ag[k]=ag[k]||A0();o[BR(x.brand_name)]+=n;const sb=SUB(x);if(sb)o[sb]+=n;
+        const s1=k+'|'+x.order_id;if(!seen.has(s1)){seen.add(s1);o.o++}
+        const dkk=d+'|'+x.delivery_agent,e=dl[dkk]=dl[dkk]||{o:0,c:0};e.c+=n;
+        const s2=dkk+'|'+x.order_id;if(!seenD.has(s2)){seenD.add(s2);e.o++}});
+      DATA={ag,ags,dl,wh,whs:[...new Set(rows.map(x=>x.warehouse).filter(Boolean))],cols:Object.keys(rows[0]),rows:rows.length,at:new Date().toISOString()};
+      save('data',DATA).then(()=>{SEL=dates().slice(-1)[0];$('#st').innerHTML='<span class="g">تم الاستيراد: '+fmt(rows.length)+' سطر، '+Object.keys(ags).length+' مندوب.</span> صنّف المندوبين وأدخل الأهداف من «الأهداف والإعدادات».';go('up');$('#st').innerHTML='<span class="g">تم الاستيراد: '+fmt(rows.length)+' سطر.</span>'}).catch(e=>$('#st').textContent='تم الحساب لكن تعذر الحفظ: '+(e.message||e));
+    }catch(e){$('#st').textContent='خطأ: '+e.message}},30);
+    r.readAsArrayBuffer(file)};
+}
+/* ---------- مطابقة الأسماء عربي ↔ إنجليزي ---------- */
+const AR={'ب':'b','ت':'t','ث':'t','ج':'j','ح':'h','خ':'k','د':'d','ذ':'d','ر':'r','ز':'z','س':'s','ش':'s','ص':'s','ض':'d','ط':'t','ظ':'z','غ':'j','ف':'f','ق':'k','ك':'k','ل':'l','م':'m','ن':'n','ه':'h','ة':'h'};
+const dd=s=>s.replace(/(.)\1+/g,'$1');
+const skA=w=>dd([...w].map(c=>AR[c]||'').join(''));
+const skL=w=>dd(w.toLowerCase().replace(/gh/g,'j').replace(/sh/g,'s').replace(/kh/g,'k').replace(/th/g,'t').replace(/dh/g,'d').replace(/ph/g,'f').replace(/ch/g,'j').replace(/[gj]/g,'j').replace(/[qc]/g,'k').replace(/p/g,'b').replace(/v/g,'f').replace(/x/g,'ks').replace(/[^a-z]/g,'').replace(/[aeiouyw]/g,''));
+const toksA=s=>String(s).split(/\s+/).map(skA).filter(x=>x);
+const toksL=s=>String(s).split(/\s+/).map(skL).filter(x=>x);
+function lev(a,b){const m=[];for(let i=0;i<=a.length;i++)m[i]=[i];for(let j=1;j<=b.length;j++)m[0][j]=j;for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)m[i][j]=Math.min(m[i-1][j]+1,m[i][j-1]+1,m[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return m[a.length][b.length]}
+const rat=(a,b)=>(a||b)?1-lev(a,b)/Math.max(a.length,b.length):0;
+function sim(ar,lat){const A=toksA(ar),L=toksL(lat);if(!A.length||!L.length)return 0;const t=L.reduce((s,l)=>s+Math.max(...A.map(a=>rat(a,l))),0)/L.length;return Math.max(t,rat(A.join(''),L.join('')))}
+function match(name,w){if(SET.am&&SET.am[name]&&DATA.ags[SET.am[name]])return[SET.am[name],1];
+  const sc=Object.keys(DATA.ags).filter(id=>!w||!DATA.ags[id].w||DATA.ags[id].w===w).map(id=>[id,sim(name,DATA.ags[id].n)]).sort((a,b)=>b[1]-a[1]);
+  return sc[0]&&sc[0][1]>=0.55?sc[0]:['',sc[0]?sc[0][1]:0]}
+
+/* ---------- قراءة ملفات الأهداف ---------- */
+function assign(rows,w){const out=rows.map(()=>['',0]),used=new Set(),ids=Object.keys(DATA.ags).filter(id=>!w||!DATA.ags[id].w||DATA.ags[id].w===w);
+  rows.forEach((r,j)=>{if(SET.am&&SET.am[r.name]&&DATA.ags[SET.am[r.name]]){out[j]=[SET.am[r.name],1];used.add(SET.am[r.name])}});
+  const pr=[];rows.forEach((r,j)=>{if(!out[j][0])ids.forEach(id=>pr.push([j,id,sim(r.name,DATA.ags[id].n)]))});
+  pr.sort((a,b)=>b[2]-a[2]);const done=new Set();
+  pr.forEach(([j,id,s])=>{if(s<0.55||done.has(j)||used.has(id))return;out[j]=[id,s];done.add(j);used.add(id)});
+  rows.forEach((r,j)=>{if(!out[j][0])out[j]=['',Math.max(0,...pr.filter(p=>p[0]===j).map(p=>p[2]))]});return out}
+let IMP=[];
+function readWB(f){return new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>{try{ok(XLSX.read(r.result,{type:'array',cellDates:true}))}catch(e){no(e)}};r.onerror=no;r.readAsArrayBuffer(f)})}
+function parseT(wb,fname){
+  const R=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:''});
+  const lays=/ليز/.test(String(R[0][0]))||/ليز/.test((R[3]||[]).join(' '));
+  const cm=((R[0].join(' ')).match(/\(\s*([^)]+?)\s*\)/)||[])[1]||'';
+  const it={file:fname,lays,complex:cm.trim(),wd:lays?R[1][8]:R[0][6],month:lays?R[0][10]:R[0][9],rows:[]};
+  let pend=[];
+  R.forEach(r=>{const c0=String(r[0]).trim(),nm=String(r[1]).trim(),code=r[2];
+    if(c0.startsWith('اسم المشرف')){const sup=c0.split(':').slice(1).join(':').trim();pend.forEach(p=>p.sup=sup);pend=[];return}
+    if(nm&&code!==''&&!isNaN(+code)&&!/مجموع|اسم|هدف|مباشر|اجمالي/.test(nm)){
+      const o={name:nm,code:+code,sup:''};
+      if(lays){const g=i=>[+r[i]||0,+r[i+1]||0];o.l={ls:g(3),lm:g(5),ll:g(7),do:g(9),ch:g(11),bu:g(13),cr:g(15)}}
+      else{o.d=+r[4]||0;o.m=+r[5]||0;o.ad=+r[6]||0;o.am=+r[7]||0;o.jd=+r[8]||0;o.jm=+r[9]||0}
+      it.rows.push(o);pend.push(o)}});
+  if(!it.rows.length)throw new Error('لم أجد مندوبين في '+fname);
+  return it}
+
+/* ---------- صفحة استيراد الأهداف ---------- */
+function pTg(){
+  $('#main').innerHTML='<h2>استيراد الأهداف (بغداد-يومي + أهداف الليز)</h2><div class="card">'+(CAN?'<p>اختر الملفين (أو أحدهما). الأسماء العربية تُطابق تلقائياً مع أسماء حركة مربح الإنجليزية، واسم المجمع يُربط بعمود warehouse. راجع المطابقة ثم اعتمد.</p><input type="file" id="tf" multiple accept=".xlsx,.xls"><p id="ts" class="sub"></p>':'الاستيراد متاح للمسؤول فقط.')+'</div><div id="rv"></div>';
+  const f=$('#tf');if(f)f.onchange=async()=>{$('#ts').textContent='جاري القراءة...';IMP=[];try{for(const x of f.files)IMP.push(parseT(await readWB(x),x.name));$('#ts').textContent='';rvw()}catch(e){$('#ts').textContent='خطأ: '+e.message}};
+}
+function rvw(){
+  const whs=DATA.whs||[DATA.wh],ids=Object.keys(DATA.ags);
+  const opt=sel=>'<option value="">— تجاهل —</option>'+ids.map(id=>'<option value="'+id+'" '+(id===sel?'selected':'')+'>'+esc(DATA.ags[id].n)+' — '+esc(DATA.ags[id].s)+'</option>').join('');
+  let h='';
+  IMP.forEach((it,i)=>{
+    const best=whs.map(w=>[w,sim(it.complex,w)]).sort((a,b)=>b[1]-a[1])[0];
+    const ws=(SET.wm&&SET.wm[it.complex])||best[0];const AS=assign(it.rows,ws);
+    h+='<h2>'+(it.lays?'أهداف الليز':'أهداف بغداد (بيبسي / أكوافينا / عصير)')+' — '+esc(it.file)+'</h2><div class="card">المجمع في الملف: <b>'+esc(it.complex)+'</b> ← المخزن في حركة مربح: <select id="w'+i+'">'+whs.map(w=>'<option '+(w===ws?'selected':'')+'>'+esc(w)+'</option>').join('')+'</select> — أيام العمل: <b>'+esc(it.wd)+'</b> — الشهر: <b>'+esc(it.month)+'</b></div>';
+    h+=tbl(['المندوب (عربي)','الكود','المشرف','المندوب في حركة مربح','المطابقة','الأهداف اليومية المقروءة'],it.rows.map((r,j)=>{const m=AS[j];return tr([esc(r.name),r.code,esc(r.sup),'<select data-k="'+i+'_'+j+'">'+opt(m[0])+'</select>','<span class="'+(m[1]>=0.8?'g':'m')+'">'+Math.round(m[1]*100)+'%</span>',r.l?['ls','lm','ll','do','ch'].map(k=>f1(r.l[k][0])).join(' | '):fmt(r.d)+' | '+fmt(r.ad)+' | '+fmt(r.jd)])}));
+  });
+  h+='<div class="bar" style="margin-top:12px"><button class="p" id="ap">اعتماد واستيراد الأهداف</button><span id="am" class="sub"></span></div><p class="sub">أي مندوب نسبة مطابقته أقل من 80% راجعه بنفسك. المطابقة المعتمدة تُحفظ وتُستخدم تلقائياً في الأشهر القادمة.</p>';
+  $('#rv').innerHTML=h;
+  $('#ap').onclick=async()=>{SET.am=SET.am||{};SET.wm=SET.wm||{};SET.l=SET.l||{};let n=0;
+    IMP.forEach((it,i)=>{SET.wm[it.complex]=$('#w'+i).value;if(+it.wd)SET.wd=+it.wd;
+      it.rows.forEach((r,j)=>{const id=document.querySelector('[data-k="'+i+'_'+j+'"]').value;if(!id)return;SET.am[r.name]=id;n++;
+        if(it.lays)SET.l[id]=r.l;else SET.t[id]=Object.assign(SET.t[id]||{},{d:r.d,m:r.m||r.d*SET.wd,a:r.ad,am:r.am,j:r.jd,jm:r.jm})})});
+    try{await save('settings',SET);$('#am').innerHTML='<span class="g">تم استيراد أهداف '+n+' مندوب ✓</span>'}catch(e){$('#am').textContent='تعذر الحفظ'}};
+}
+
+/* ---------- صفحة أهداف الشيبس ---------- */
+const CAT=[['ls','ليز&ماكس صغير'],['lm','ليز&ماكس وسط'],['ll','ليز&ماكس كبير'],['do','دوريتوس'],['ch','شيتوس'],['bu','بيوقلز'],['cr','كرانشي']];
+function pChips(){
+  const n=dates().filter(d=>d<=SEL).length,ids=Object.keys(SET.l||{}).filter(id=>DATA.ags[id]);
+  const old=!Object.values(DATA.ag)[0]||!('ls' in Object.values(DATA.ag)[0]);
+  let h='<h2>أهداف الشيبس (ليز) — '+esc(DATA.wh||'')+'</h2>'+dayBar()+(old?'<div class="card m">أعد استيراد حركة مربح مرة واحدة لتفعيل تفصيل الشيبس (صغير/وسط/كبير، دوريتوس، شيتوس...).</div>':'');
+  if(!ids.length){$('#main').innerHTML=h+'<div class="card">لا توجد أهداف شيبس. استوردها من صفحة «استيراد الأهداف».</div>';bindDay();return}
+  ids.sort((a,b)=>DATA.ags[a].s.localeCompare(DATA.ags[b].s));
+  const T=CAT.map(()=>[0,0]);let TT=0,TS=0;
+  const cell=(s,t)=>t?fmt(s)+' / '+fmt(t)+' '+pcl(s/t,t):'<span class="na">'+fmt(s)+'</span>';
+  const rows=ids.map(id=>{const L=SET.l[id],c=sumAgent(id,SEL);let t1=0,s1=0;
+    const cs=CAT.map((k,i)=>{const td=(L[k[0]]?L[k[0]][0]:0)*n,sc=c[k[0]]||0;t1+=td;s1+=sc;T[i][0]+=sc;T[i][1]+=td;return cell(sc,td)});
+    TT+=t1;TS+=s1;return tr([esc(DATA.ags[id].n),...cs,cell(s1,t1)])});
+  rows.push(tr(['الإجمالي',...T.map(x=>cell(x[0],x[1])),cell(TS,TT)],'tot'));
+  $('#main').innerHTML=h+tbl(['المندوب',...CAT.map(k=>k[1]),'المجموع'],rows)+'<p class="sub">كل خلية: المحقق / الهدف لتاريخه (الهدف اليومي × الأيام الفعلية). الأحجام: صغير=Small، وسط=Meduim، كبير=Family.</p>';bindDay();
+}
+/* ---------- الزيارات المخططة من هيكلية المسارات (تُرفع مرة بالشهر وتُحفظ) ---------- */
+const visTo=(id,upto)=>{const v=(SET.v||{})[id];if(!v||!DATA)return 0;let s=0;dates().forEach(d=>{if(d>upto)return;const i=(new Date(d+'T00:00:00').getDay()+1)%7;if(i<6)s+=v.p[i]||0});return s};
+function parseV(wb){return wb.SheetNames.map(sn=>{const R=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true,defval:''}),d=[0,0,0,0,0,0];
+  R.slice(8).forEach(r=>{if(typeof r[0]!=='number'||!r[1])return;for(let k=0;k<6;k++)if(r[7+k]!=='')d[k]++});
+  return{num:(sn.match(/\d+/)||[''])[0].replace(/^0+/,''),name:sn.replace(/\d+/g,'').trim(),lays:/^rep/i.test(sn),d}})}
+let IV=[];
+function pVis(){
+  const V=SET.v||{},N=['سبت','أحد','اثنين','ثلاثاء','أربعاء','خميس'],sm=a=>a.reduce((x,y)=>x+y,0),rows=[];
+  Object.keys(V).filter(id=>DATA.ags[id]).forEach(id=>[['ببسي','p'],['ليز','l']].forEach(([t,k])=>{if(V[id][k])rows.push(tr([esc(DATA.ags[id].n),t,...V[id][k].map(fmt),fmt(sm(V[id][k]))]))}));
+  $('#main').innerHTML='<h2>الزيارات المخططة (من هيكلية المسارات)</h2><div class="card">'+(CAN?'<p>ارفع هيكلية ببسي وهيكلية ليز مرة بالشهر. تُحسب الزيارات لكل يوم وتنحفظ، وكل مندوب فيهم يُصنّف Pre-Sales. أسماء المندوبين من أسماء الأوراق، وليز تاخذ اسم مندوب ببسي بنفس الرقم، وزيارات السبت في ليز تنكتب خميس.</p><input type="file" id="vf" multiple accept=".xlsx"><p id="vs" class="sub"></p>':'')+(SET.vat?'<p class="sub">آخر تحديث: '+SET.vat+'</p>':'')+'</div><div id="vr"></div>'+(rows.length?tbl(['المندوب','الشركة',...N,'الأسبوعي'],rows):'');
+  const f=$('#vf');if(!f)return;
+  f.onchange=async()=>{try{const L={},nm=SET.vn||{};
+    for(const x of f.files)parseV(await readWB(x)).forEach(o=>{const e=L[o.num]=L[o.num]||{};if(o.lays){o.d[5]+=o.d[0];o.d[0]=0;e.l=o.d}else{e.p=o.d;nm[o.num]=o.name}});
+    SET.vn=nm;IV=Object.keys(L).map(k=>({num:k,name:nm[k]||'Rep '+k,p:L[k].p,l:L[k].l}));
+    const AS=assign(IV,''),ids=Object.keys(DATA.ags),opt=s=>'<option value="">— تجاهل —</option>'+ids.map(id=>'<option value="'+id+'"'+(id===s?' selected':'')+'>'+esc(DATA.ags[id].n)+'</option>').join('');
+    $('#vr').innerHTML=tbl(['المندوب (اسم الورك بوك)','ببسي أسبوعي','ليز أسبوعي','المندوب في حركة مربح','المطابقة'],IV.map((r,j)=>tr([esc(r.name),r.p?sm(r.p):'—',r.l?sm(r.l):'—','<select data-v="'+j+'">'+opt(AS[j][0])+'</select>','<span class="'+(AS[j][1]>=.8?'g':'m')+'">'+Math.round(AS[j][1]*100)+'%</span>'])))+'<div class="bar"><button class="p" id="vok">اعتماد وحفظ</button><span id="vm" class="sub"></span></div>';
+    $('#vok').onclick=async()=>{SET.v=SET.v||{};SET.am=SET.am||{};let n=0;
+      IV.forEach((r,j)=>{const id=document.querySelector('[data-v="'+j+'"]').value;if(!id)return;SET.am[r.name]=id;SET.team[id]='pre';SET.v[id]={p:r.p||[0,0,0,0,0,0],l:r.l||null};n++});
+      SET.vat=new Date().toISOString().slice(0,10);
+      try{await save('settings',SET);$('#vm').innerHTML='<span class="g">تم حفظ زيارات '+n+' مندوب ✓</span>'}catch(e){$('#vm').textContent='تعذر الحفظ'}};
+  }catch(e){$('#vs').textContent='خطأ: '+e.message}}
+}
+function pExp(){
+  $('#main').innerHTML='<h2>تصدير للنشر على GitHub</h2><div class="card"><p>بعد ما ترفع حركة مربح والأهداف والزيارات، نزّل الملف وارفعه للمستودع بنفس الاسم <b>data.json</b> بدل القديم. المشاهدون يشوفون التحديث بعد دقيقة تقريباً.</p><button class="p" id="ex">تنزيل data.json</button></div>';
+  $('#ex').onclick=()=>{const b=new Blob([JSON.stringify({data:DATA,set:SET})],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='data.json';a.click()};
+}
+boot();
+</script></body></html>
