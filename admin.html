@@ -3,6 +3,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>تقارير مربح — متطلبات 12</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <style>
 :root{--bg:#f6f7f9;--fg:#1c2330;--card:#fff;--bd:#dde1e8;--ac:#0b5fd1;--mut:#667085;--good:#0f8a4b;--bad:#c62828;--warn:#b26a00;--hd:#eef2f8;color-scheme:light}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12161d;--fg:#e8ecf3;--card:#1b212b;--bd:#2d3644;--ac:#6aa8ff;--mut:#9aa6b8;--good:#4cd48a;--bad:#ff7b7b;--warn:#f0b24a;--hd:#232b38;color-scheme:dark}}
@@ -110,9 +111,69 @@ function go(p){if(!CAN&&!VIEW.includes(p))p=VIEW[0];PAGE=p;nav();
   if(!DATA&&p!=='up'&&p!=='cols'){m.innerHTML='<div class="card">لا توجد بيانات. '+(CAN?'اذهب إلى صفحة «استيراد حركة مربح» وارفع الملف.':'بانتظار رفع البيانات من المسؤول.')+'</div>';return}
   ({cols:pCols,pre:()=>pRep(['pre'],'مبيعات مندوبي Pre-Sales'+pw()),ret:()=>pRep(['ret','who'],'تقرير البيع اليومي والتراكمي'),del:pDel,chips:pChips,vis:pVis,exp:pExp,set:pSet,tg:pTg,up:pUp})[p]();}
 function dayBar(){
-  return '<div class="bar"><label>اليوم: <select id="day">'+dates().map(d=>'<option '+(d===SEL?'selected':'')+'>'+d+'</option>').join('')+'</select></label><span class="sub">الأيام الفعلية حتى هذا اليوم: '+dates().filter(d=>d<=SEL).length+' من '+SET.wd+'</span></div>';
+  return '<div class="bar"><label>اليوم: <select id="day">'+dates().map(d=>'<option '+(d===SEL?'selected':'')+'>'+d+'</option>').join('')+'</select></label><span class="sub">الأيام الفعلية حتى هذا اليوم: '+dates().filter(d=>d<=SEL).length+' من '+SET.wd+'</span><button class="p" id="xl">تصدير Excel</button></div>';
 }
-function bindDay(){const e=$('#day');if(e)e.onchange=()=>{SEL=e.value;go(PAGE)}}
+function bindDay(){const e=$('#day');if(e)e.onchange=()=>{SEL=e.value;go(PAGE)};const x=$('#xl');if(x)x.onclick=xlsx}
+/* ---------- تصدير Excel ملون بدوال ونسب ---------- */
+const XC={
+ rep:{pair:[7,8],pl:['هدف','مباع'],pr:'ba',sum:[1,2,4,9,10,13],pct:[3,11],d1:[5],f:{3:'IF({1}>0,{2}/{1},"")',5:'IF({4}>0,{2}/{4},"")',11:'IF({9}>0,{10}/{9},"")',12:'{10}-{9}',14:'IF({13}>0,MAX({13}-{10},0),"")'}},
+ del1:{sum:[1,2,3,4,9,10],avg:[6],pct:[],d1:[5,7,8],f:{5:'IF({3}>0,{4}/{3},"")',7:'IF({6}>0,{3}/{6},"")',8:'IF({6}>0,{4}/{6},"")'}},
+ del2:{sum:[1,2],pct:[],d1:[3],tot:1,f:{3:'IF({1}>0,{2}/{1},"")'}},
+ chips:{pair:'all',pl:['المحقق','الهدف'],pr:'ab',sum:[],pct:[],d1:[],f:{}}
+};
+const xL=n=>{let s='';while(n>0){s=String.fromCharCode(65+(n-1)%26)+s;n=Math.floor((n-1)/26)}return s};
+const xN=t=>{const m=String(t).replace(/,/g,'').match(/-?\d+(\.\d+)?/);return m?+m[0]:null};
+async function xlsx(){
+  const cfgs={pre:['rep'],ret:['rep'],del:['del1','del2'],chips:['chips']}[PAGE];
+  if(!cfgs||!window.ExcelJS){alert('تعذر تحميل مكتبة Excel، تأكد من الإنترنت');return}
+  const nm=lbl(PAGES.find(p=>p[0]===PAGE)),W=new ExcelJS.Workbook(),ws=W.addWorksheet(nm.replace(/[\\\/?*\[\]:]/g,' ').slice(0,31),{views:[{rightToLeft:true}]});
+  const bd={top:{style:'thin',color:{argb:'FFBFBFBF'}},bottom:{style:'thin',color:{argb:'FFBFBFBF'}},left:{style:'thin',color:{argb:'FFBFBFBF'}},right:{style:'thin',color:{argb:'FFBFBFBF'}}};
+  const fill=a=>({type:'pattern',pattern:'solid',fgColor:{argb:a}});
+  const hs=[...$('#main').querySelectorAll('h2')];let r=1,ti=0;
+  const tt=(x,sz)=>{const c=ws.getCell(r,1);c.value=x;c.font={bold:true,size:sz,color:{argb:'FF1F4E78'}};r++};
+  tt(hs[0].textContent,15);ws.getCell(r,1).value='اليوم: '+SEL+'  |  الأيام الفعلية: '+dates().filter(d=>d<=SEL).length;r+=2;
+  [...$('#main').children].forEach(el=>{
+    if(el.tagName==='H2'&&el!==hs[0]){tt(el.textContent,13);return}
+    if(!el.classList.contains('w'))return;
+    const cf=XC[cfgs[ti]],T=el.querySelector('table'),H=[...T.tHead.rows[0].cells].map(c=>c.textContent.trim()),R=[...T.tBodies[0].rows];
+    const pairs=cf.pair==='all'?H.map((_,i)=>i).filter(i=>i):(cf.pair||[]),st={};let k=1;
+    H.forEach((_,i)=>{st[i]=k;k+=pairs.includes(i)?3:1});
+    const cl=(i,p=0)=>xL(st[i]+p),hr=r;
+    H.forEach((h,i)=>(pairs.includes(i)?[cf.pl[0],cf.pl[1],'%']:['']).forEach((x,p)=>{const c=ws.getCell(hr,st[i]+p);c.value=x?h+' — '+x:h;c.font={bold:true,color:{argb:'FFFFFFFF'}};c.fill=fill('FF1F4E78');c.alignment={horizontal:'center',vertical:'middle',wrapText:true};c.border=bd}));
+    ws.getRow(hr).height=36;if(ti===0)ws.views=[{rightToLeft:true,state:'frozen',ySplit:hr}];
+    const rows=R.map(x=>({cells:[...x.cells].map(c=>c.textContent.trim()),kd:x.classList.contains('tot')?'t':x.classList.contains('sub')?'s':'n'}));
+    if(cf.tot)rows.push({cells:[],kd:'t',auto:1});
+    let grp=[],subs=[],nor=[];
+    rows.forEach((o,j)=>{
+      const rr=hr+1+j,kd=o.kd,rg=c=>kd==='s'?'SUM('+c+grp[0]+':'+c+grp[grp.length-1]+')':(subs.length?subs.map(n=>c+n).join('+'):'SUM('+c+nor[0]+':'+c+nor[nor.length-1]+')');
+      const put=(cn,v,fm)=>{const c=ws.getCell(rr,cn);c.value=v;if(fm)c.numFmt=fm;c.border=bd;c.alignment={horizontal:cn===1?'right':'center',vertical:'middle'};
+        c.fill=fill(kd==='t'?'FFBDD7EE':kd==='s'?'FFDDEBF7':(j%2?'FFF7F9FC':'FFFFFFFF'));if(kd!=='n'){c.font={bold:true};if(kd==='t')c.border=Object.assign({},bd,{top:{style:'medium',color:{argb:'FF1F4E78'}}})}};
+      const sumv=(c,v)=>kd==='n'?v:(kd==='s'||(kd==='t'&&(subs.length||nor.length))?{formula:rg(c)}:v);
+      for(let i=0;i<H.length;i++){
+        const t=o.cells[i]||'',c0=cl(i);
+        if(i===0){put(1,o.auto?'الإجمالي':t);continue}
+        if(pairs.includes(i)){
+          const m=t.match(/(-?[\d,.]+|—)\s*\/\s*(-?[\d,.]+|—)/),a=m?xN(m[1]):xN(t),b=m?xN(m[2]):null,A=cl(i),B=cl(i,1);
+          put(st[i],sumv(A,a),'#,##0');put(st[i]+1,sumv(B,b),'#,##0');
+          const nu=cf.pr==='ba'?B:A,de=cf.pr==='ba'?A:B;put(st[i]+2,{formula:'IF(N('+de+rr+')>0,'+nu+rr+'/'+de+rr+',"")'},'0%');continue}
+        if(cf.f[i]){put(st[i],{formula:cf.f[i].replace(/\{(\d+)\}/g,(m,q)=>cl(+q)+rr)},cf.pct.includes(i)?'0%':cf.d1.includes(i)?'#,##0.0':'#,##0');continue}
+        if(cf.sum.includes(i)){put(st[i],sumv(c0,xN(t)),'#,##0');continue}
+        if((cf.avg||[]).includes(i)){put(st[i],kd==='t'&&nor.length?{formula:'AVERAGE('+c0+nor[0]+':'+c0+nor[nor.length-1]+')'}:xN(t),'#,##0.0');continue}
+        const n=/^-?[\d,]+(\.\d+)?$/.test(t)?xN(t):(t==='—'?null:t);put(st[i],n,typeof n==='number'?(Number.isInteger(n)?'#,##0':'#,##0.0'):null)}
+      if(kd==='n'){grp.push(rr);nor.push(rr)}else if(kd==='s'){subs.push(rr);grp=[]}
+    });
+    const last=hr+rows.length,pc=[...cf.pct.map(i=>cl(i)),...pairs.map(i=>cl(i,2))];
+    pc.forEach(c=>ws.addConditionalFormatting({ref:c+(hr+1)+':'+c+last,rules:[
+      {type:'cellIs',operator:'greaterThanOrEqual',formulae:[1],style:{font:{color:{argb:'FF006100'},bold:true},fill:{type:'pattern',pattern:'solid',bgColor:{argb:'FFC6EFCE'}}}},
+      {type:'cellIs',operator:'between',formulae:[0.8,0.99999],style:{font:{color:{argb:'FF9C5700'}},fill:{type:'pattern',pattern:'solid',bgColor:{argb:'FFFFEB9C'}}}},
+      {type:'cellIs',operator:'lessThan',formulae:[0.8],style:{font:{color:{argb:'FF9C0006'}},fill:{type:'pattern',pattern:'solid',bgColor:{argb:'FFFFC7CE'}}}}]}));
+    r=last+3;ti++;
+  });
+  ws.getColumn(1).width=26;for(let i=2;i<=30;i++)ws.getColumn(i).width=13;
+  const buf=await W.xlsx.writeBuffer(),a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download='تقرير_'+nm.replace(/[\s()]+/g,'_')+'_'+SEL+'.xlsx';a.click();
+}
+
 
 /* ---------- 1) فحص الأعمدة ---------- */
 const NEED=[
