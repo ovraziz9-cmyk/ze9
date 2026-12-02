@@ -264,7 +264,7 @@ function pUp(){
       rows.forEach(x=>{const d=dk(x.date),a=x.agent_id||0,n=+x.sold_cases||0,k=d+'|'+a;wh=x.warehouse||wh;
         ags[a]=ags[a]||{n:x.agent_name||'غير محدد',s:x.supervisor||'بدون مشرف',g:x.segment||'',w:x.warehouse||''};
         const o=ag[k]=ag[k]||A0();o[BR(x.brand_name)]+=n;const sb=SUB(x);if(sb)o[sb]+=n;
-        const s3=k+'|'+x.retailer_id;if(x.retailer_id!=null&&x.retailer_id!==''&&!seenR.has(s3)){seenR.add(s3);o.v++}
+        const mk=String(x.market_name||x.retailer_id||'').trim(),s3=k+'|'+mk;if(mk&&!seenR.has(s3)){seenR.add(s3);o.v++}
         const s1=k+'|'+x.order_id;if(!seen.has(s1)){seen.add(s1);o.o++}
         const dkk=d+'|'+x.delivery_agent,e=dl[dkk]=dl[dkk]||{o:0,c:0};e.c+=n;
         const s2=dkk+'|'+x.order_id;if(!seenD.has(s2)){seenD.add(s2);e.o++}});
