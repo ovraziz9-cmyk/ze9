@@ -42,7 +42,7 @@ button.p{background:var(--ac);color:#fff;border:0;padding:8px 16px;border-radius
 footer{text-align:center;padding:18px 12px 24px;color:var(--mut);font-size:13px;border-top:1px solid var(--bd);margin-top:20px}
 footer a{color:var(--ac);text-decoration:none;font-weight:600}
 </style></head><body>
-<header><h1>تقارير مربح — المبيعات والتوزيع | V3</h1><div class="sub" id="meta">لا توجد بيانات بعد</div></header>
+<header><h1>تقارير مربح — المبيعات والتوزيع | V4</h1><div class="sub" id="meta">لا توجد بيانات بعد</div></header>
 <nav id="nav"></nav>
 <main id="main"></main>
 <footer>تم التطوير من قبل <b>عبدالعزيز المشهداني</b> — <a href="https://wa.me/9647849855720" target="_blank" rel="noopener">07849855720 (واتساب)</a></footer>
@@ -55,7 +55,60 @@ const pc=x=>isFinite(x)?Math.round(x*100)+'%':'—';
 const pcl=(x,t)=>!t?'<span class="na">—</span>':'<span class="'+(x>=1?'g':x>=0.8?'m':'b')+'">'+pc(x)+'</span>';
 const NA='<span class="na" title="العمود غير موجود في حركة مربح">—</span>';
 let DB=null,USER=null,CAN=true,DATA=null,SET={t:{},team:{},wd:25},SEL=null,PAGE='cols';
+const APP_VERSION='V4';
 const MODE=document.documentElement.dataset.mode||'admin';
+function normalizeSettingsV4(value){
+ const obj=value&&typeof value==='object'?value:{};
+ return {...obj,t:obj.t&&typeof obj.t==='object'?obj.t:{},l:obj.l&&typeof obj.l==='object'?obj.l:{},team:obj.team&&typeof obj.team==='object'?obj.team:{},wd:Number(obj.wd)>0?Number(obj.wd):25};
+}
+
+function removeTargetsV4(value,id){
+ const s=normalizeSettingsV4(value),t={...s.t},l={...s.l};
+ if(id===null){return {...s,t:{},l:{}}}
+ delete t[id];delete l[id];return {...s,t,l};
+}
+
+function readTargetFieldsV4(value,fields,wd){
+ const s=normalizeSettingsV4(value),t={...s.t},team={...s.team};
+ for(const e of fields){
+ const {id,f}=e.dataset;
+ if(f==='team'){team[id]=e.value;continue}
+ if(!['d','m','j','a'].includes(f))continue;
+ const entry={...(t[id]||{})},v=Number(e.value);
+ if(e.value.trim()===''||!Number.isFinite(v)||v<=0){delete entry[f];if(f==='a')delete entry.am;if(f==='j')delete entry.jm}
+ else entry[f]=v;
+ if(Object.keys(entry).length)t[id]=entry;else delete t[id];
+ }
+ return {...s,t,team,wd:Number(wd)>0?Number(wd):s.wd};
+}
+
+function chooseSettingsV4(remote,local,pending){
+ const r=normalizeSettingsV4(remote);if(!local||typeof local!=='object')return r;
+ const l=normalizeSettingsV4(local);
+ if(pending||!r.updatedAt||String(l.updatedAt||'')>String(r.updatedAt||''))return l;
+ return r;
+}
+
+async function publishSettingsV4(repo,token,settings,request=fetch,encode=s=>btoa(unescape(encodeURIComponent(s)))){
+ const u='https://api.github.com/repos/'+repo+'/contents/data.json',headers={Authorization:'Bearer '+token,Accept:'application/vnd.github+json','Content-Type':'application/json'};
+ // Read the current remote movement before every settings-only write.
+ const g=await request(u,{headers,cache:'no-store'});if(!g.ok)throw Error('تعذر قراءة data.json ('+g.status+')');
+ const meta=await g.json();if(!meta.sha||!meta.content)throw Error('تعذر قراءة بيانات النشر الحالية');
+ const bytes=Uint8Array.from(atob(meta.content.replace(/\s/g,'')),c=>c.charCodeAt(0));
+ const remote=JSON.parse(new TextDecoder().decode(bytes));if(!remote||!Object.prototype.hasOwnProperty.call(remote,'data'))throw Error('ملف البيانات المنشور غير صالح');
+ const next={...remote,set:settings};
+ const p=await request(u,{method:'PUT',headers,body:JSON.stringify({message:'Update report settings and target deletions (V4)',content:encode(JSON.stringify(next)),sha:meta.sha})});
+ if(!p.ok)throw Error('تعذر نشر الأهداف ('+p.status+')؛ أعد المحاولة من صفحة النشر');
+ return true;
+}
+
+async function persistTargetsV4(){
+ await save('settings',SET);
+ if(DB)return 'تم الحفظ والمزامنة ✓';
+ const repo=(LS.g('mb_repo')||'ovraziz9-cmyk/ze9').trim(),token=(LS.g('mb_tok')||'').trim();
+ if(!token)return 'تم الحفظ محلياً ✓ — اضغط «تصدير للنشر» لنقل التغيير للمشاهد';
+ try{await publishSettingsV4(repo,token,SET);localStorage.removeItem('mb_set_pending');return 'تم الحفظ والنشر ✓'}catch(e){return 'تم الحفظ محلياً ✓ — '+e.message}
+}
 const LS={g(k){try{return localStorage.getItem(k)}catch(e){return null}},s(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 const TEAMS={pre:'Pre-Sales',ret:'مفرد',who:'جملة'};
 const tm=id=>SET.team[id]||(id==='0'?'ret':'pre');
@@ -68,22 +121,24 @@ async function boot(){
   try{if(window.claude){DB=await claude.use('db');USER=await claude.use('user');}}catch(e){}
   if(window.claude&&!USER)CAN=false;
   if(MODE==='view')CAN=false;
-  try{if(USER)CAN=await USER.canEdit();}catch(e){CAN=false}
+  try{if(USER)CAN=MODE!=='view'&&await USER.canEdit();}catch(e){CAN=false}
   try{
     if(DB){
       const a=await DB.doc('app/data').get();if(a.exists)DATA=JSON.parse(a.data().json);
-      const b=await DB.doc('app/settings').get();if(b.exists)SET=Object.assign(SET,JSON.parse(b.data().json));
+      const b=await DB.doc('app/settings').get();if(b.exists)SET=normalizeSettingsV4(JSON.parse(b.data().json));
     }else{
-      try{const r=await fetch('data.json?'+Date.now());if(r.ok){const J=await r.json();if(J.data)DATA=J.data;if(J.set)SET=Object.assign(SET,J.set)}}catch(e){}
-      if(MODE!=='view'){const a=LS.g('mb_data');if(a)DATA=JSON.parse(a);const b=LS.g('mb_set');if(b)SET=Object.assign(SET,JSON.parse(b))}
+      try{const r=await fetch('data.json?v='+APP_VERSION+'&t='+Date.now(),{cache:'no-store'});if(r.ok){const J=await r.json();if(J.data)DATA=J.data;if(J.set)SET=normalizeSettingsV4(J.set)}}catch(e){}
+      if(MODE!=='view'){const a=LS.g('mb_data');if(a)DATA=JSON.parse(a);const b=LS.g('mb_set');if(b)SET=chooseSettingsV4(SET,JSON.parse(b),LS.g('mb_set_pending')==='1')}
     }
   }catch(e){}
+  SET=normalizeSettingsV4(SET);
   if(DATA)SEL=dates().slice(-1)[0];
   nav();go(CAN?'cols':VIEW[0]);
 }
 async function save(k,v){
+  if(k==='settings'){v.updatedAt=new Date().toISOString();}
   const j=JSON.stringify(v);
-  if(DB){await DB.doc('app/'+k).set({json:j})}else LS.s(k==='data'?'mb_data':'mb_set',j);
+  if(DB){await DB.doc('app/'+k).set({json:j})}else{localStorage.setItem(k==='data'?'mb_data':'mb_set',j);if(k==='settings')localStorage.setItem('mb_set_pending','1');}
 }
 
 /* ---------- أدوات ---------- */
@@ -112,9 +167,9 @@ function go(p){if(!CAN&&!VIEW.includes(p))p=VIEW[0];PAGE=p;nav();
   if(!DATA&&p!=='up'&&p!=='cols'){m.innerHTML='<div class="card">لا توجد بيانات. '+(CAN?'اذهب إلى صفحة «استيراد حركة مربح» وارفع الملف.':'بانتظار رفع البيانات من المسؤول.')+'</div>';return}
   ({cols:pCols,pre:()=>pRep(['pre'],'مبيعات مندوبي Pre-Sales'+pw()),ret:()=>pRep(['ret','who'],'تقرير البيع اليومي والتراكمي'),del:pDel,chips:pChips,vis:pVis,exp:pExp,set:pSet,tg:pTg,up:pUp})[p]();}
 function dayBar(){
-  return '<div class="bar"><label>اليوم: <select id="day">'+dates().map(d=>'<option '+(d===SEL?'selected':'')+'>'+d+'</option>').join('')+'</select></label><span class="sub">الأيام الفعلية حتى هذا اليوم: '+dates().filter(d=>d<=SEL).length+' من '+SET.wd+'</span><button class="p" id="xl">تصدير Excel — القالب الأصلي V3</button></div>';
+  return '<div class="bar"><label>اليوم: <select id="day">'+dates().map(d=>'<option '+(d===SEL?'selected':'')+'>'+d+'</option>').join('')+'</select></label><span class="sub">الأيام الفعلية حتى هذا اليوم: '+dates().filter(d=>d<=SEL).length+' من '+SET.wd+'</span><button class="p" id="xl">تصدير Excel — القالب الأصلي V4</button></div>';
 }
-function bindDay(){const e=$('#day');if(e)e.onchange=()=>{SEL=e.value;go(PAGE)};const x=$('#xl');if(x)x.onclick=exportOriginalTemplateV3}
+function bindDay(){const e=$('#day');if(e)e.onchange=()=>{SEL=e.value;go(PAGE)};const x=$('#xl');if(x)x.onclick=exportOriginalTemplateV4}
 /* ---------- تصدير Excel ملون بدوال ونسب ---------- */
 const XC={
  rep:{pair:[6,7,8],pl:['هدف','مباع'],pl2:{6:['مخطط','فعلي']},pr:'ba',sum:[1,2,4,9,10,13],pct:[3,11],d1:[5],f:{3:'IF({1}>0,{2}/{1},"")',5:'IF({4}>0,{2}/{4},"")',11:'IF({9}>0,{10}/{9},"")',12:'{10}-{9}',14:'IF({13}>0,MAX({13}-{10},0),"")'}},
@@ -172,7 +227,7 @@ async function legacyXlsx(){
   });
   ws.getColumn(1).width=26;for(let i=2;i<=30;i++)ws.getColumn(i).width=13;
   const buf=await W.xlsx.writeBuffer(),a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download='تقرير_'+nm.replace(/[\s()]+/g,'_')+'_'+SEL+'.xlsx';a.click();
+  a.href=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download='تقرير_'+nm.replace(/[\s()]+/g,'_')+'_'+APP_VERSION+'_'+SEL+'.xlsx';a.click();
 }
 
 
@@ -244,7 +299,7 @@ async function v3ClearCalcChain(zip,load,ser){
  for(const p of ['xl/_rels/workbook.xml.rels','[Content_Types].xml']){const doc=await load(p);for(const e of [...doc.getElementsByTagName('*')])if((e.getAttribute('Type')||'').endsWith('/calcChain')||e.getAttribute('PartName')==='/xl/calcChain.xml')e.parentNode.removeChild(e);zip.file(p,ser.serializeToString(doc))}
 }
 
-async function exportOriginalTemplateV3(){
+async function exportOriginalTemplateV4(){
  if(PAGE==='chips')return legacyXlsx();
  if(!EXACT_TEMPLATES[PAGE]){alert('لا يوجد قالب أصلي لهذا التقرير');return;}
  try{
@@ -266,7 +321,7 @@ async function exportOriginalTemplateV3(){
  for(const [n,p] of Object.entries(t.sheets)){const doc=docs[n];for(const c of doc.getElementsByTagNameNS(ns,'c'))if(c.getElementsByTagNameNS(ns,'f').length){for(const v of [...c.getElementsByTagNameNS(ns,'v')])v.remove();c.removeAttribute('t')}zip.file(p,ser.serializeToString(doc))}
  await v3ClearCalcChain(zip,load,ser);
  const wb=await load('xl/workbook.xml');const calc=wb.getElementsByTagNameNS(ns,'calcPr')[0];if(calc){calc.setAttribute('fullCalcOnLoad','1');calc.setAttribute('forceFullCalc','1');calc.setAttribute('calcMode','auto')}zip.file('xl/workbook.xml',ser.serializeToString(wb));
- const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=({pre:'Sales KPIs',ret:'تقرير البيع اليومي والتراكمي',del:'تقرير موصلين'}[PAGE])+'_V3_'+SEL+'.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+ const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=({pre:'Sales KPIs',ret:'تقرير البيع اليومي والتراكمي',del:'تقرير موصلين'}[PAGE])+'_'+APP_VERSION+'_'+SEL+'.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
  }catch(e){alert('تعذر التصدير: '+e.message)}
 }
 
@@ -331,17 +386,23 @@ function pDel(){
 
 /* ---------- 5) الأهداف ---------- */
 function pSet(){
-  const ids=DATA?Object.keys(DATA.ags).sort((a,b)=>DATA.ags[a].s.localeCompare(DATA.ags[b].s)):[];
-  const dis=CAN?'':'disabled';
-  const rows=ids.map(id=>{const t=tg(id);return tr([esc(DATA.ags[id].n),esc(DATA.ags[id].s),
-   '<select data-id="'+id+'" data-f="team" '+dis+'>'+Object.keys(TEAMS).map(k=>'<option value="'+k+'" '+(tm(id)===k?'selected':'')+'>'+TEAMS[k]+'</option>').join('')+'</select>',
-   ...['d','m','j','a'].map(f=>'<input type="number" min="0" data-id="'+id+'" data-f="'+f+'" value="'+(t[f]||'')+'" '+dis+'>')])});
-  $('#main').innerHTML='<h2>الأهداف وتصنيف المندوبين</h2><div class="card">أيام العمل في الشهر: <input type="number" id="wd" value="'+SET.wd+'" '+dis+'> '+(CAN?'<button class="p" id="sv">حفظ</button>':'<span class="sub">العرض فقط — التعديل للمسؤول</span>')+'</div>'+
-   (ids.length?tbl(['المندوب','المشرف','النوع','الهدف اليومي','الهدف الشهري (اختياري)','هدف العصير اليومي','هدف أكوافينا اليومي'],rows):'<div class="card">ارفع البيانات أولاً.</div>');
-  const b=$('#sv');if(b)b.onclick=async()=>{
-    SET.wd=+$('#wd').value||25;
-    document.querySelectorAll('#main [data-id]').forEach(e=>{const id=e.dataset.id,f=e.dataset.f;if(f==='team')SET.team[id]=e.value;else{(SET.t[id]=SET.t[id]||{})[f]=+e.value||0}});
-    try{await save('settings',SET);b.textContent='تم الحفظ ✓'}catch(e){b.textContent='تعذر الحفظ'}};
+ const ids=DATA?Object.keys(DATA.ags).sort((a,b)=>String(DATA.ags[a].s||'').localeCompare(String(DATA.ags[b].s||''))):[];
+ const dis=CAN?'':'disabled';
+ const rows=ids.map(id=>{const t=tg(id),has=!!(Object.keys(t).length||SET.l[id]);return tr([esc(DATA.ags[id].n),esc(DATA.ags[id].s),
+ '<select data-id="'+esc(id)+'" data-f="team" '+dis+'>'+Object.keys(TEAMS).map(k=>'<option value="'+k+'" '+(tm(id)===k?'selected':'')+'>'+TEAMS[k]+'</option>').join('')+'</select>',
+ ...['d','m','j','a'].map(f=>'<input type="number" min="0" data-id="'+esc(id)+'" data-f="'+f+'" value="'+(t[f]||'')+'" '+dis+'>'),
+ CAN?'<button data-delete-target="'+esc(id)+'" '+(has?'':'disabled')+'>حذف أهداف المندوب</button>':'—'])});
+ $('#main').innerHTML='<h2>الأهداف وتصنيف المندوبين</h2><div class="card">أيام العمل في الشهر: <input type="number" id="wd" value="'+SET.wd+'" '+dis+'> '+(CAN?'<button class="p" id="sv">حفظ الأهداف</button> <button id="clear-targets">حذف جميع الأهداف</button> <span id="target-status" class="sub"></span>':'<span class="sub">العرض فقط — التعديل للمسؤول</span>')+'<p class="sub">الحذف يشمل أهداف المشروبات والشيبس ولا يحذف حركة مربح أو المسارات أو التصنيف.</p></div>'+
+ (ids.length?tbl(['المندوب','المشرف','النوع','الهدف اليومي','الهدف الشهري (اختياري)','هدف العصير اليومي','هدف أكوافينا اليومي','حذف'],rows):'<div class="card">ارفع البيانات أولاً.</div>');
+ const status=$('#target-status');if(!status)return;
+ const capture=()=>readTargetFieldsV4(SET,[...document.querySelectorAll('#main [data-id][data-f]')],$('#wd').value);
+ let busy=false;
+ async function apply(next){if(busy)return;busy=true;const old=SET;SET=next;
+ try{const msg=await persistTargetsV4();if(PAGE==='set'){pSet();$('#target-status').textContent=msg}}
+ catch(e){SET=old;status.textContent='تعذر حفظ الأهداف: '+e.message}finally{busy=false}}
+ $('#sv').onclick=()=>apply(capture());
+ $('#clear-targets').onclick=()=>{if(confirm('حذف جميع أهداف المشروبات والشيبس؟ تبقى الحركة والمسارات والتصنيفات محفوظة.'))apply(removeTargetsV4(capture(),null))};
+ document.querySelectorAll('[data-delete-target]').forEach(b=>b.onclick=()=>{if(confirm('حذف أهداف هذا المندوب للمشروبات والشيبس؟'))apply(removeTargetsV4(capture(),b.dataset.deleteTarget))});
 }
 
 /* ---------- 6) الاستيراد ---------- */
