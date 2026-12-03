@@ -42,7 +42,7 @@ button.p{background:var(--ac);color:#fff;border:0;padding:8px 16px;border-radius
 footer{text-align:center;padding:18px 12px 24px;color:var(--mut);font-size:13px;border-top:1px solid var(--bd);margin-top:20px}
 footer a{color:var(--ac);text-decoration:none;font-weight:600}
 </style></head><body>
-<header><h1>تقارير مربح — المبيعات والتوزيع | V4</h1><div class="sub" id="meta">لا توجد بيانات بعد</div></header>
+<header><h1>تقارير مربح — المبيعات والتوزيع | V5</h1><div class="sub" id="meta">لا توجد بيانات بعد</div></header>
 <nav id="nav"></nav>
 <main id="main"></main>
 <footer>تم التطوير من قبل <b>عبدالعزيز المشهداني</b> — <a href="https://wa.me/9647849855720" target="_blank" rel="noopener">07849855720 (واتساب)</a></footer>
@@ -55,7 +55,75 @@ const pc=x=>isFinite(x)?Math.round(x*100)+'%':'—';
 const pcl=(x,t)=>!t?'<span class="na">—</span>':'<span class="'+(x>=1?'g':x>=0.8?'m':'b')+'">'+pc(x)+'</span>';
 const NA='<span class="na" title="العمود غير موجود في حركة مربح">—</span>';
 let DB=null,USER=null,CAN=true,DATA=null,SET={t:{},team:{},wd:25},SEL=null,PAGE='cols';
-const APP_VERSION='V4';
+const APP_VERSION='V5';
+function perfNormV5(x){return String(x??'').normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ')}
+
+function perfDateV5(x){
+ if(x instanceof Date)return new Date(x.getTime()-x.getTimezoneOffset()*60000).toISOString().slice(0,10);
+ if(typeof x==='number')return new Date(Math.round((x-25569)*864e5)).toISOString().slice(0,10);
+ const s=String(x??'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||!Number.isFinite(Date.parse(s)))throw Error('تاريخ أداء غير صالح: '+s);return s;
+}
+
+function parsePerfV5(rows){
+ const required=['agent_name','agent_id','agent_segment','supervisor_name','warehouse','fuliifiled_date','actual_visits','total_orders','pepsi_sold_amount','aquafina_sold_amount','youmy_sold_amount','fulfilled_tasks_orders','out_of_plan_orders'];
+ if(!rows.length||required.some(k=>!(k in rows[0])))throw Error('ملف agents_daily_performance غير صحيح أو ناقص الأعمدة');
+ const out={},num=(x,k)=>{const n=Number(x[k]??0);if(!Number.isFinite(n))throw Error('قيمة غير صالحة: '+k);return n};
+ for(const x of rows){
+ if(perfNormV5(x.agent_segment)!=='sales')continue;
+ const id=String(x.agent_id??'').trim(),name=String(x.agent_name??'').trim(),w=String(x.warehouse??'').trim(),d=perfDateV5(x.fuliifiled_date);
+ if(!id||!name)throw Error('سجل أداء بلا اسم أو كود مندوب');
+ const k=d+'|'+encodeURIComponent(w)+'|'+id;
+ const row={id,name,w,d,s:String(x.supervisor_name||'بدون مشرف'),p:num(x,'pepsi_sold_amount'),j:num(x,'youmy_sold_amount'),a:num(x,'aquafina_sold_amount'),c:num(x,'lays_sold_amount'),v:num(x,'actual_visits'),o:num(x,'total_orders'),inPlan:num(x,'fulfilled_tasks_orders'),outPlan:num(x,'out_of_plan_orders')};
+ if(out[k]&&JSON.stringify(out[k])!==JSON.stringify(row))throw Error('تكرار متعارض في أداء '+name+' بتاريخ '+d);
+ out[k]=row;
+ }
+ if(!Object.keys(out).length)throw Error('لا توجد سجلات لفئة sales في الملف');
+ return {records:out,at:new Date().toISOString()};
+}
+
+function buildPerfV5(data,settings){
+ const perf=data?.perf;if(!perf?.records)return null;
+ const agents=data.ags||{},ags={},ag={},warnings=[],used=new Map(),nameMap=new Map();
+ for(const [id,a] of Object.entries(agents)){const k=perfNormV5(a.n)+'|'+perfNormV5(a.w);if(!nameMap.has(k))nameMap.set(k,[]);nameMap.get(k).push(id)}
+ for(const r of Object.values(perf.records).sort((a,b)=>a.d.localeCompare(b.d))){
+ const key=perfNormV5(r.name)+'|'+perfNormV5(r.w),matches=nameMap.get(key)||[];
+ const perfId='perf:'+encodeURIComponent(r.w)+':'+r.id;
+ const id=matches.length===1?matches[0]:perfId;
+ const mapped=matches.length===1?agents[id]:null;
+ const team=settings.team?.[id]||settings.team?.[perfId]||'pre';
+ if(team!=='pre')continue;
+ if(matches.length!==1&&!used.has(perfId))warnings.push(r.name+(matches.length?' (مطابقة متعددة)':' (لا يوجد كود مطابق في الحركة)'));
+ used.set(perfId,id);
+ ags[id]={n:r.name,s:r.s,w:r.w,code:mapped?.code||r.id,g:'sales',perfId};
+ const k=r.d+'|'+id;if(ag[k])throw Error('مطابقة أكثر من سجل أداء إلى نفس المندوب والتاريخ: '+r.name);
+ ag[k]={p:r.p,j:r.j,a:r.a,c:r.c,v:r.v,o:r.o,inPlan:r.inPlan,outPlan:r.outPlan};
+ }
+ return {ags,ag,warnings,wh:[...new Set(Object.values(ags).map(a=>a.w))].join('، '),at:perf.at};
+}
+
+function perfSumV5(data,id,upto,only){
+ const o={p:0,j:0,a:0,c:0,v:0,o:0,inPlan:0,outPlan:0};
+ for(const [k,v] of Object.entries(data.ag)){const [d,a]=k.split('|');if(a!==String(id)||(only?d!==only:d>upto))continue;for(const f of Object.keys(o))o[f]+=Number(v[f]||0)}
+ return o;
+}
+
+function perfDatesV5(data){return [...new Set(Object.keys(data?.ag||{}).map(k=>k.split('|')[0]))].sort()}
+function perfSourceV5(){return buildPerfV5(DATA,SET)}
+function reportDatesV5(){return PAGE==='pre'?perfDatesV5(perfSourceV5()):DATA?dates():[]}
+function settingsAgentsV5(){return {...(DATA?.ags||{}),...(perfSourceV5()?.ags||{})}}
+function pPerfV5(){
+ const old=DATA?.perf,source=perfSourceV5();
+ $('#main').innerHTML='<h2>استيراد الأداء اليومي — Sales KPIs فقط</h2><div class="card"><p>ارفع agents_daily_performance.xlsx. يؤخذ الأداء الشخصي فقط من فئة sales. الأهداف والمسارات لا تتغير، وحركة مربح تبقى لبقية التقارير.</p><input type="file" id="perf-file" accept=".xlsx,.xls"><p id="perf-status" class="sub"></p>'+(old?'<p>الأداء المحفوظ: '+Object.keys(old.records).length+' سجل — '+esc(old.at||'')+'</p>':'')+(source?.warnings.length?'<p class="sub">مندوبون يحتاجون مطابقة الأهداف والمسارات من الإعدادات: '+source.warnings.map(esc).join('، ')+'</p>':'')+'</div>';
+ $('#perf-file').onchange=async()=>{if(!CAN)return;const f=$('#perf-file').files[0],msg=$('#perf-status');if(!f)return;msg.textContent='جاري الاستيراد...';
+ try{const wb=await readWB(f);let rows=[];for(const sn of wb.SheetNames){const r=XLSX.utils.sheet_to_json(wb.Sheets[sn],{raw:true,defval:''});if(r.length&&'fuliifiled_date' in r[0]&&'total_orders' in r[0]){rows=r;break}}
+ const next=parsePerfV5(rows),previous=DATA,oldRecords=DATA?.perf?.records||{},days=new Set(Object.values(next.records).map(x=>x.d+'|'+perfNormV5(x.w)));
+ const kept=Object.fromEntries(Object.entries(oldRecords).filter(([k,r])=>!days.has(r.d+'|'+perfNormV5(r.w))));
+ next.records={...kept,...next.records};
+ DATA={...(DATA||{ag:{},ags:{},dl:{},rd:{},wh:'',whs:[],cols:[],rows:0,at:new Date().toISOString()}),perf:next};
+ try{const src=perfSourceV5();await save('data',DATA);SEL=perfDatesV5(src).slice(-1)[0];go('pre');}catch(e){DATA=previous;throw e}
+ }catch(e){msg.textContent='تعذر الاستيراد: '+e.message}};
+}
+
 const MODE=document.documentElement.dataset.mode||'admin';
 function normalizeSettingsV4(value){
  const obj=value&&typeof value==='object'?value:{};
@@ -157,19 +225,21 @@ const tr=(c,cls)=>'<tr'+(cls?' class="'+cls+'"':'')+'>'+c.map(x=>'<td>'+x+'</td>
 /* ---------- التنقل ---------- */
 const pw=()=>{if(!DATA)return'';const w=[...new Set(Object.keys(DATA.ags).filter(id=>tm(id)==='pre').map(id=>DATA.ags[id].w).filter(Boolean))],x=w.length?w:[DATA.wh].filter(Boolean);return x.length?' ('+x.map(esc).join('، ')+')':''};
 const lbl=p=>p[0]==='pre'?'Pre-Sales'+pw():p[1];
-const PAGES=[['cols','فحص الأعمدة'],['pre','Pre-Sales'],['ret','البيع اليومي والتراكمي'],['del','تقرير الموصلين'],['chips','أهداف الشيبس (ليز)'],['vis','الزيارات المخططة'],['exp','تصدير للنشر'],['set','الأهداف والإعدادات'],['tg','استيراد الأهداف'],['up','استيراد حركة مربح']];
+const PAGES=[['cols','فحص الأعمدة'],['pre','Pre-Sales'],['ret','البيع اليومي والتراكمي'],['del','تقرير الموصلين'],['chips','أهداف الشيبس (ليز)'],['vis','الزيارات المخططة'],['exp','تصدير للنشر'],['set','الأهداف والإعدادات'],['tg','استيراد الأهداف'],['up','استيراد حركة مربح'],['perf','استيراد الأداء اليومي']];
 const VIEW=['pre','ret','del','chips'];
 function nav(){$('#nav').innerHTML=PAGES.filter(p=>CAN||VIEW.includes(p[0])).map(p=>'<button data-p="'+p[0]+'" class="'+(p[0]===PAGE?'on':'')+'">'+lbl(p)+'</button>').join('');
   document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.p));}
 function go(p){if(!CAN&&!VIEW.includes(p))p=VIEW[0];PAGE=p;nav();
+  if(['pre','ret','del','chips'].includes(p)){const ds=reportDatesV5();if(ds.length&&!ds.includes(SEL))SEL=ds[ds.length-1];}
   if(DATA)$('#meta').textContent='آخر استيراد: '+DATA.at.slice(0,16).replace('T',' ')+' — '+fmt(DATA.rows)+' سطر — '+dates()[0]+' إلى '+dates().slice(-1)[0];
   const m=$('#main');
-  if(!DATA&&p!=='up'&&p!=='cols'){m.innerHTML='<div class="card">لا توجد بيانات. '+(CAN?'اذهب إلى صفحة «استيراد حركة مربح» وارفع الملف.':'بانتظار رفع البيانات من المسؤول.')+'</div>';return}
-  ({cols:pCols,pre:()=>pRep(['pre'],'مبيعات مندوبي Pre-Sales'+pw()),ret:()=>pRep(['ret','who'],'تقرير البيع اليومي والتراكمي'),del:pDel,chips:pChips,vis:pVis,exp:pExp,set:pSet,tg:pTg,up:pUp})[p]();}
+  if(!DATA&&p!=='up'&&p!=='cols'&&p!=='perf'){m.innerHTML='<div class="card">لا توجد بيانات. '+(CAN?'اذهب إلى صفحة «استيراد حركة مربح» وارفع الملف.':'بانتظار رفع البيانات من المسؤول.')+'</div>';return}
+  ({cols:pCols,pre:()=>pRep(['pre'],'مبيعات مندوبي Pre-Sales'+pw()),ret:()=>pRep(['ret','who'],'تقرير البيع اليومي والتراكمي'),del:pDel,chips:pChips,vis:pVis,exp:pExp,set:pSet,tg:pTg,up:pUp,perf:pPerfV5})[p]();}
 function dayBar(){
-  return '<div class="bar"><label>اليوم: <select id="day">'+dates().map(d=>'<option '+(d===SEL?'selected':'')+'>'+d+'</option>').join('')+'</select></label><span class="sub">الأيام الفعلية حتى هذا اليوم: '+dates().filter(d=>d<=SEL).length+' من '+SET.wd+'</span><button class="p" id="xl">تصدير Excel — القالب الأصلي V4</button></div>';
+  const ds=reportDatesV5();
+  return '<div class="bar"><label>اليوم: <select id="day">'+ds.map(d=>'<option '+(d===SEL?'selected':'')+'>'+d+'</option>').join('')+'</select></label><span class="sub">الأيام الفعلية حتى هذا اليوم: '+ds.filter(d=>d<=SEL).length+' من '+SET.wd+'</span><button class="p" id="xl">تصدير Excel — القالب الأصلي V5</button></div>';
 }
-function bindDay(){const e=$('#day');if(e)e.onchange=()=>{SEL=e.value;go(PAGE)};const x=$('#xl');if(x)x.onclick=exportOriginalTemplateV4}
+function bindDay(){const e=$('#day');if(e)e.onchange=()=>{SEL=e.value;go(PAGE)};const x=$('#xl');if(x)x.onclick=exportOriginalTemplateV5}
 /* ---------- تصدير Excel ملون بدوال ونسب ---------- */
 const XC={
  rep:{pair:[6,7,8],pl:['هدف','مباع'],pl2:{6:['مخطط','فعلي']},pr:'ba',sum:[1,2,4,9,10,13],pct:[3,11],d1:[5],f:{3:'IF({1}>0,{2}/{1},"")',5:'IF({4}>0,{2}/{4},"")',11:'IF({9}>0,{10}/{9},"")',12:'{10}-{9}',14:'IF({13}>0,MAX({13}-{10},0),"")'}},
@@ -299,7 +369,7 @@ async function v3ClearCalcChain(zip,load,ser){
  for(const p of ['xl/_rels/workbook.xml.rels','[Content_Types].xml']){const doc=await load(p);for(const e of [...doc.getElementsByTagName('*')])if((e.getAttribute('Type')||'').endsWith('/calcChain')||e.getAttribute('PartName')==='/xl/calcChain.xml')e.parentNode.removeChild(e);zip.file(p,ser.serializeToString(doc))}
 }
 
-async function exportOriginalTemplateV4(){
+async function exportOriginalTemplateV5(){
  if(PAGE==='chips')return legacyXlsx();
  if(!EXACT_TEMPLATES[PAGE]){alert('لا يوجد قالب أصلي لهذا التقرير');return;}
  try{
@@ -309,11 +379,14 @@ async function exportOriginalTemplateV4(){
  const docs={};for(const [n,p] of Object.entries(t.sheets))docs[n]=await load(p);
  function put(s,a,v,f=false){const doc=docs[s];if(!doc)throw Error('ورقة غير موجودة: '+s);let c=[...doc.getElementsByTagNameNS(ns,'c')].find(x=>x.getAttribute('r')===a);if(!c){const rn=+a.match(/\d+/)[0], row=[...doc.getElementsByTagNameNS(ns,'row')].find(x=>+x.getAttribute('r')===rn);if(!row)throw Error('صف غير موجود '+a);c=doc.createElementNS(ns,'c');c.setAttribute('r',a);const col=x=>[...x.replace(/\d/g,'')].reduce((n,l)=>n*26+l.charCodeAt(0)-64,0);row.insertBefore(c,[...row.children].find(x=>x.localName==='c'&&col(x.getAttribute('r'))>col(a))||null)}
  while(c.firstChild)c.removeChild(c.firstChild);c.removeAttribute('t');if(v===null||v===undefined)return;let e;if(f){e=doc.createElementNS(ns,'f');e.textContent=v;c.appendChild(e)}else if(typeof v==='number'){e=doc.createElementNS(ns,'v');e.textContent=String(v);c.appendChild(e)}else{c.setAttribute('t','inlineStr');e=doc.createElementNS(ns,'is');const q=doc.createElementNS(ns,'t');q.textContent=String(v);e.appendChild(q);c.appendChild(e)}}
- const F=(s,a,v)=>put(s,a,v,true),S='الملخص',D=dates().filter(d=>d<=SEL&&d.slice(0,7)===SEL.slice(0,7)), serial=d=>Date.parse(d+'T00:00:00Z')/864e5+25569;
+ const F=(s,a,v)=>put(s,a,v,true),S='الملخص',D=reportDatesV5().filter(d=>d<=SEL&&d.slice(0,7)===SEL.slice(0,7)), serial=d=>Date.parse(d+'T00:00:00Z')/864e5+25569;
  const plan=(id,d)=>{const v=(SET.v||{})[id];const i=(new Date(d+'T00:00:00').getDay()+1)%7;return v&&v.p&&i<6?v.p[i]??null:null};
  if(PAGE==='pre'||PAGE==='ret'){
  const pre=PAGE==='pre',daily=Object.keys(docs).filter(n=>/^\d+$/.test(n));if(D.some(d=>!daily.includes(String(+d.slice(-2)))))throw Error('القالب لا يحتوي ورقة لكل يوم محدد');
- dynamicReportV3({pre,docs,ns,put,F,S,D,plan,serial,daily,DATA,SET,SEL,tm,tg,sumAgent,A0,HASV});
+ const src=pre?perfSourceV5():DATA;
+ if(!src||!D.length)throw Error('ارفع ملف الأداء اليومي أولاً');
+ if(pre){put(S,'O7','إجمالي الطلبات — جميع الشركات');put(S,'P7','الطلبات / الزيارات الفعلية');put(S,'Q7','صناديق ببسي / إجمالي الطلبات');for(const sn of daily){put(sn,'H7','إجمالي الطلبات — جميع الشركات');put(sn,'I7','الطلبات / الزيارات الفعلية');put(sn,'J7','صناديق ببسي / إجمالي الطلبات')}}
+ dynamicReportV3({pre,docs,ns,put,F,S,D,plan,serial,daily,DATA:src,SET,SEL,tm:pre?()=> 'pre':tm,tg,sumAgent:pre?(id,upto,only)=>perfSumV5(src,id,upto,only):sumAgent,A0,HASV:pre?()=>true:HASV});
  }else{
  if(!DATA.dlx)throw Error('أعد استيراد حركة مربح لتفعيل فصل بغداد وليز في القالب');if(D.length>25)throw Error('قالب الموصلين يحتوي 25 صفاً يومياً فقط');
  for(const sn of Object.keys(docs)){put(sn,'H1',new Intl.DateTimeFormat('ar-IQ',{month:'long',timeZone:'UTC'}).format(new Date(SEL)));put(sn,'L1',DATA.wh||'');for(let r=4;r<=28;r++){const d=D[r-4],o=d?DATA.dlx[sn]?.[d]:null;put(sn,'A'+r,d?serial(d):null);for(const [c,v] of Object.entries({B:null,C:null,D:d?o?.o||0:null,E:d?o?.c||0:null,G:d?o?.t||0:null}))put(sn,c+r,v);for(const [c,expr] of Object.entries({F:`E${r}/D${r}`,H:`D${r}/G${r}`,I:`E${r}/G${r}`,J:`B${r}-D${r}`,K:`J${r}/B${r}`,L:`C${r}-E${r}`,M:`L${r}/C${r}`}))F(sn,c+r,`IF(COUNT(${['J','K','L','M'].includes(c)?'B'+r+',C'+r:'D'+r})=0,"",IFERROR(${expr},""))`)}for(const c of ['B','C','J','L'])F(sn,c+'29',`IF(COUNT(${c}4:${c}28)=0,"",SUM(${c}4:${c}28))`);for(const c of ['D','E','G'])F(sn,c+'29',`SUM(${c}4:${c}28)`);for(const [c,e] of Object.entries({F:'E29/D29',H:'D29/G29',I:'E29/G29',K:'J29/B29',M:'L29/C29'}))F(sn,c+'29',`IFERROR(${e},"")`)}
@@ -349,25 +422,29 @@ function pCols(){
 
 /* ---------- 2+3) تقارير المندوبين ---------- */
 function pRep(teams,title){
-  const D=dates().filter(d=>d<=SEL),n=D.length,wd=Math.max(SET.wd,n);
-  const ids=Object.keys(DATA.ags).filter(id=>teams.includes(tm(id)));
-  const sups={};ids.forEach(id=>{(sups[DATA.ags[id].s]=sups[DATA.ags[id].s]||[]).push(id)});
-  const H=['المندوب','هدف بيبسي اليومي','بيبسي: مباع اليوم','النسبة','الفواتير','معدل الفاتورة','الزيارات (مخطط/فعلي)','عصير: هدف/مباع','أكوافينا: هدف/مباع','الهدف لتاريخه','المحقق لتاريخه','النسبة','الفرق','الهدف الشهري','المتبقي','المطلوب يومياً','معدل البيع اليومي'];
-  const calc=id=>{const t=tg(id),d=sumAgent(id,0,SEL),c=sumAgent(id,SEL);const dt=+t.d||0,mt=+t.m||dt*SET.wd,td=dt*n;
-    return{id,dt,mt,td,sd:d.p,od:d.o,jd:d.j,ad:d.a,jt:+t.j||0,at:+t.a||0,sc:c.p,rem:Math.max(mt-c.p,0),days:Math.max(wd-n,0),vp:visTo(id,SEL),cv:c.v}};
-  const row=(r,name,cls)=>tr([esc(name),r.dt?fmt(r.dt):NA,fmt(r.sd),pcl(r.sd/r.dt,r.dt),fmt(r.od),r.od?f1(r.sd/r.od):'—',r.vp||r.cv?(r.vp?fmt(r.vp):'—')+' / '+(HASV()?fmt(r.cv):NA):NA,
+  const pre=PAGE==='pre',src=pre?perfSourceV5():DATA;
+  if(!src||!reportDatesV5().length){$('#main').innerHTML='<h2>'+title+'</h2><div class="card">'+(pre?'لا يوجد أداء يومي. استورد agents_daily_performance من صفحة استيراد الأداء اليومي. لا يُستخدم بديل من حركة مربح.':'لا توجد حركة مبيعات.')+'</div>';return}
+  const D=reportDatesV5().filter(d=>d<=SEL&&(!pre||d.slice(0,7)===SEL.slice(0,7))),n=D.length,wd=Math.max(SET.wd,n);
+  const ids=Object.keys(src.ags).filter(id=>pre||teams.includes(tm(id)));
+  const sum=(id,upto,only)=>pre?perfSumV5(src,id,upto,only):sumAgent(id,upto,only);
+  const planned=id=>pre?D.reduce((n,d)=>{const i=(new Date(d+'T00:00:00').getDay()+1)%7;return n+(i<6?Number(SET.v?.[id]?.p?.[i]||0):0)},0):visTo(id,SEL);
+  const sups={};ids.forEach(id=>{(sups[src.ags[id].s]=sups[src.ags[id].s]||[]).push(id)});
+  const H=['المندوب','هدف بيبسي اليومي','بيبسي: مباع اليوم','النسبة',pre?'إجمالي الطلبات (جميع الشركات)':'الفواتير',pre?'صناديق ببسي / إجمالي الطلبات':'معدل الفاتورة','الزيارات (مخطط/فعلي)','عصير: هدف/مباع','أكوافينا: هدف/مباع','الهدف لتاريخه','المحقق لتاريخه','النسبة','الفرق','الهدف الشهري','المتبقي','المطلوب يومياً','معدل البيع اليومي'];
+  const calc=id=>{const t=tg(id),d=sum(id,0,SEL),c=pre?D.reduce((acc,date)=>{const x=sum(id,0,date);for(const k of Object.keys(acc))acc[k]+=x[k]||0;return acc}, {p:0,j:0,a:0,c:0,o:0,v:0}):sum(id,SEL);const dt=+t.d||0,mt=+t.m||dt*SET.wd,td=dt*n;
+    return{id,dt,mt,td,sd:d.p,od:d.o,jd:d.j,ad:d.a,jt:+t.j||0,at:+t.a||0,sc:c.p,rem:Math.max(mt-c.p,0),days:Math.max(wd-n,0),vp:planned(id),cv:c.v}};
+  const row=(r,name,cls)=>tr([esc(name),r.dt?fmt(r.dt):NA,fmt(r.sd),pcl(r.sd/r.dt,r.dt),fmt(r.od),r.od?f1(r.sd/r.od):'—',r.vp||r.cv?(r.vp?fmt(r.vp):'—')+' / '+(pre||HASV()?fmt(r.cv):NA):NA,
     (r.jt?fmt(r.jt):'—')+' / '+fmt(r.jd),(r.at?fmt(r.at):'—')+' / '+fmt(r.ad),
     r.td?fmt(r.td):NA,fmt(r.sc),pcl(r.sc/r.td,r.td),r.td?'<span class="'+(r.sc>=r.td?'g':'b')+'">'+fmt(r.sc-r.td)+'</span>':'—',
     r.mt?fmt(r.mt):NA,r.mt?fmt(r.rem):'—',r.mt&&r.days?fmt(r.rem/r.days):'—',f1(r.sc/n)],cls);
   const out=[],all=[];
   Object.keys(sups).sort().forEach(s=>{
-    const rs=sups[s].map(calc);rs.forEach(r=>out.push(row(r,DATA.ags[r.id].n)));
+    const rs=sups[s].map(calc);rs.forEach(r=>out.push(row(r,src.ags[r.id].n)));
     const g=rs.reduce((a,r)=>{for(const k in r)if(k!=='id')a[k]=(a[k]||0)+r[k];return a},{});all.push(g);
     out.push(row(g,'مجموع المشرف '+s,'sub'));});
   if(all.length){const g=all.reduce((a,r)=>{for(const k in r)a[k]=(a[k]||0)+r[k];return a},{});out.push(row(g,'الإجمالي الكلي','tot'));
     var K='<div class="k"><div><b>'+fmt(g.sd)+'</b><span>مباع اليوم (صندوق)</span></div><div><b>'+fmt(g.sc)+'</b><span>المحقق لتاريخه</span></div><div><b>'+(g.td?pc(g.sc/g.td):'—')+'</b><span>نسبة التحقيق لتاريخه</span></div><div><b>'+fmt(g.od)+'</b><span>فواتير اليوم</span></div></div>';}
   const none=!ids.length?'<div class="card">لا يوجد مندوبون مصنّفون في هذه الفئة. صنّفهم من صفحة «الأهداف والإعدادات».</div>':'';
-  $('#main').innerHTML='<h2>'+title+'</h2>'+dayBar()+(K||'')+none+(ids.length?tbl(H,out):'')+'<p class="sub">الهدف يُدخل من صفحة الإعدادات. الزيارات تحتاج الأعمدة visit_planned / visit_actual في حركة مربح.</p>';bindDay();
+  $('#main').innerHTML='<h2>'+title+'</h2>'+dayBar()+(K||'')+none+(ids.length?tbl(H,out):'')+(pre?'<p class="sub">المصدر: agents_daily_performance فقط. عدد الطلبات لجميع الشركات؛ لا تتوفر فواتير ببسي المنفصلة. الأهداف والمسارات من الإعدادات.</p>':'<p class="sub">الهدف يُدخل من صفحة الإعدادات. الزيارات تحتاج الأعمدة visit_planned / visit_actual في حركة مربح.</p>');bindDay();
 }
 
 /* ---------- 4) الموصلين ---------- */
@@ -386,9 +463,10 @@ function pDel(){
 
 /* ---------- 5) الأهداف ---------- */
 function pSet(){
- const ids=DATA?Object.keys(DATA.ags).sort((a,b)=>String(DATA.ags[a].s||'').localeCompare(String(DATA.ags[b].s||''))):[];
+ const registry=settingsAgentsV5();
+ const ids=DATA?Object.keys(registry).sort((a,b)=>String(registry[a].s||'').localeCompare(String(registry[b].s||''))):[];
  const dis=CAN?'':'disabled';
- const rows=ids.map(id=>{const t=tg(id),has=!!(Object.keys(t).length||SET.l[id]);return tr([esc(DATA.ags[id].n),esc(DATA.ags[id].s),
+ const rows=ids.map(id=>{const t=tg(id),has=!!(Object.keys(t).length||SET.l[id]);return tr([esc(registry[id].n),esc(registry[id].s),
  '<select data-id="'+esc(id)+'" data-f="team" '+dis+'>'+Object.keys(TEAMS).map(k=>'<option value="'+k+'" '+(tm(id)===k?'selected':'')+'>'+TEAMS[k]+'</option>').join('')+'</select>',
  ...['d','m','j','a'].map(f=>'<input type="number" min="0" data-id="'+esc(id)+'" data-f="'+f+'" value="'+(t[f]||'')+'" '+dis+'>'),
  CAN?'<button data-delete-target="'+esc(id)+'" '+(has?'':'disabled')+'>حذف أهداف المندوب</button>':'—'])});
@@ -424,7 +502,7 @@ function pUp(){
         const s1=k+'|'+x.order_id;if(!seen.has(s1)){seen.add(s1);o.o++}
         const cat=BR(x.brand_name)==='c'?'ليز':'بغداد',dx=dlx[cat][d]??={o:0,c:0,t:0};dx.c+=n;const xo=cat+'|'+d+'|'+x.order_id,xt=cat+'|'+d+'|'+(x.truck_id||x.delivery_agent);if(!dxSeen.has(xo)){dxSeen.add(xo);dx.o++}if(!dxTruck.has(xt)){dxTruck.add(xt);dx.t++}const dkk=d+'|'+x.delivery_agent,e=dl[dkk]=dl[dkk]||{o:0,c:0};e.c+=n;
         const s2=dkk+'|'+x.order_id;if(!seenD.has(s2)){seenD.add(s2);e.o++}});
-      DATA={ag,ags,dl,dlx,rd,wh,whs:[...new Set(rows.map(x=>x.warehouse).filter(Boolean))],cols:Object.keys(rows[0]),rows:rows.length,at:new Date().toISOString()};
+      DATA={perf:DATA?.perf,ag,ags,dl,dlx,rd,wh,whs:[...new Set(rows.map(x=>x.warehouse).filter(Boolean))],cols:Object.keys(rows[0]),rows:rows.length,at:new Date().toISOString()};
       save('data',DATA).then(()=>{SEL=dates().slice(-1)[0];$('#st').innerHTML='<span class="g">تم الاستيراد: '+fmt(rows.length)+' سطر، '+Object.keys(ags).length+' مندوب.</span> صنّف المندوبين وأدخل الأهداف من «الأهداف والإعدادات».';go('up');$('#st').innerHTML='<span class="g">تم الاستيراد: '+fmt(rows.length)+' سطر.</span>'}).catch(e=>$('#st').textContent='تم الحساب لكن تعذر الحفظ: '+(e.message||e));
     }catch(e){$('#st').textContent='خطأ: '+e.message}},30);
     r.readAsArrayBuffer(file)};
@@ -444,9 +522,9 @@ function match(name,w){if(SET.am&&SET.am[name]&&DATA.ags[SET.am[name]])return[SE
   return sc[0]&&sc[0][1]>=0.55?sc[0]:['',sc[0]?sc[0][1]:0]}
 
 /* ---------- قراءة ملفات الأهداف ---------- */
-function assign(rows,w){const out=rows.map(()=>['',0]),used=new Set(),ids=Object.keys(DATA.ags).filter(id=>!w||!DATA.ags[id].w||DATA.ags[id].w===w);
-  rows.forEach((r,j)=>{if(SET.am&&SET.am[r.name]&&DATA.ags[SET.am[r.name]]){out[j]=[SET.am[r.name],1];used.add(SET.am[r.name])}});
-  const pr=[];rows.forEach((r,j)=>{if(!out[j][0])ids.forEach(id=>pr.push([j,id,sim(r.name,DATA.ags[id].n)]))});
+function assign(rows,w){const registry=settingsAgentsV5();const out=rows.map(()=>['',0]),used=new Set(),ids=Object.keys(registry).filter(id=>!w||!registry[id].w||registry[id].w===w);
+  rows.forEach((r,j)=>{if(SET.am&&SET.am[r.name]&&registry[SET.am[r.name]]){out[j]=[SET.am[r.name],1];used.add(SET.am[r.name])}});
+  const pr=[];rows.forEach((r,j)=>{if(!out[j][0])ids.forEach(id=>pr.push([j,id,sim(r.name,registry[id].n)]))});
   pr.sort((a,b)=>b[2]-a[2]);const done=new Set();
   pr.forEach(([j,id,s])=>{if(s<0.55||done.has(j)||used.has(id))return;out[j]=[id,s];done.add(j);used.add(id)});
   rows.forEach((r,j)=>{if(!out[j][0])out[j]=['',Math.max(0,...pr.filter(p=>p[0]===j).map(p=>p[2]))]});return out}
@@ -474,8 +552,8 @@ function pTg(){
   const f=$('#tf');if(f)f.onchange=async()=>{$('#ts').textContent='جاري القراءة...';IMP=[];try{for(const x of f.files)IMP.push(parseT(await readWB(x),x.name));$('#ts').textContent='';rvw()}catch(e){$('#ts').textContent='خطأ: '+e.message}};
 }
 function rvw(){
-  const whs=DATA.whs||[DATA.wh],ids=Object.keys(DATA.ags);
-  const opt=sel=>'<option value="">— تجاهل —</option>'+ids.map(id=>'<option value="'+id+'" '+(id===sel?'selected':'')+'>'+esc(DATA.ags[id].n)+' — '+esc(DATA.ags[id].s)+'</option>').join('');
+  const registry=settingsAgentsV5(),whs=[...new Set([...(DATA.whs||[]),...Object.values(registry).map(a=>a.w)].filter(Boolean))],ids=Object.keys(registry);
+  const opt=sel=>'<option value="">— تجاهل —</option>'+ids.map(id=>'<option value="'+id+'" '+(id===sel?'selected':'')+'>'+esc(registry[id].n)+' — '+esc(registry[id].s)+'</option>').join('');
   let h='';
   IMP.forEach((it,i)=>{
     const best=whs.map(w=>[w,sim(it.complex,w)]).sort((a,b)=>b[1]-a[1])[0];
@@ -523,16 +601,17 @@ function autoM(IV){const nm=assign(IV,''),rd=DATA.rd;if(!rd)return nm;
   IV.forEach((r,j)=>{if(!out[j][0]&&nm[j][0]&&!ua.has(nm[j][0])){out[j]=[nm[j][0],nm[j][1],0];ua.add(nm[j][0])}});
   return out}
 function pVis(){
+  const registry=settingsAgentsV5();
   const V=SET.v||{},N=['سبت','أحد','اثنين','ثلاثاء','أربعاء','خميس'],sm=a=>a.reduce((x,y)=>x+y,0),rows=[];
-  Object.keys(V).filter(id=>DATA.ags[id]).forEach(id=>[['ببسي','p'],['ليز','l']].forEach(([t,k])=>{if(V[id][k])rows.push(tr([esc(DATA.ags[id].n),t,...V[id][k].map(fmt),fmt(sm(V[id][k]))]))}));
-  const o=[];if(DATA.rd)Object.keys(V).filter(id=>DATA.ags[id]&&V[id].r).forEach(id=>{const R=new Set(V[id].r),S=new Set();Object.keys(DATA.rd).forEach(k=>{const[d,a]=k.split('|');if(a===id&&d<=SEL)DATA.rd[k].forEach(x=>S.add(x))});let i=0;S.forEach(x=>{if(R.has(x))i++});o.push(tr([esc(DATA.ags[id].n),fmt(S.size),fmt(i),fmt(S.size-i),S.size?Math.round((S.size-i)/S.size*100)+'%':'—']))});
+  Object.keys(V).filter(id=>registry[id]).forEach(id=>[['ببسي','p'],['ليز','l']].forEach(([t,k])=>{if(V[id][k])rows.push(tr([esc(registry[id].n),t,...V[id][k].map(fmt),fmt(sm(V[id][k]))]))}));
+  const o=[];if(DATA.rd)Object.keys(V).filter(id=>registry[id]&&V[id].r).forEach(id=>{const R=new Set(V[id].r),S=new Set();Object.keys(DATA.rd).forEach(k=>{const[d,a]=k.split('|');if(a===id&&d<=SEL)DATA.rd[k].forEach(x=>S.add(x))});let i=0;S.forEach(x=>{if(R.has(x))i++});o.push(tr([esc(registry[id].n),fmt(S.size),fmt(i),fmt(S.size-i),S.size?Math.round((S.size-i)/S.size*100)+'%':'—']))});
   $('#main').innerHTML='<h2>الزيارات المخططة (من هيكلية المسارات)</h2><div class="card">'+(CAN?'<p>ارفع هيكلية ببسي وهيكلية ليز مرة بالشهر. تُحسب الزيارات لكل يوم وتنحفظ، وكل مندوب فيهم يُصنّف Pre-Sales. أسماء المندوبين من أسماء الأوراق، وليز تاخذ اسم مندوب ببسي بنفس الرقم، وزيارات السبت في ليز تنكتب خميس.</p><input type="file" id="vf" multiple accept=".xlsx"><p id="vs" class="sub"></p>':'')+(SET.vat?'<p class="sub">آخر تحديث: '+SET.vat+'</p>':'')+'</div><div id="vr"></div>'+(rows.length?tbl(['المندوب','الشركة',...N,'الأسبوعي'],rows):'')+(o.length?'<h2>الفعلي مقابل المسار (لتاريخ '+SEL+')</h2>'+tbl(['المندوب','عملاء زارهم','داخل المسار','خارج المسار','نسبة خارج المسار'],o):'');
   const f=$('#vf');if(!f)return;
   f.onchange=async()=>{try{const L={},nm=SET.vn||{};
     for(const x of f.files)parseV(await readWB(x)).forEach(o=>{const e=L[o.num]=L[o.num]||{};if(o.lays){o.d[5]+=o.d[0];o.d[0]=0;e.l=o.d}else{e.p=o.d;e.ids=o.ids;nm[o.num]=o.name}});
     SET.vn=nm;IV=Object.keys(L).map(k=>({num:k,name:nm[k]||'Rep '+k,p:L[k].p,l:L[k].l,ids:L[k].ids||[]}));
-    const AS=autoM(IV),ids=Object.keys(DATA.ags),opt=s=>'<option value="">— تجاهل —</option>'+ids.map(id=>'<option value="'+id+'"'+(id===s?' selected':'')+'>'+esc(DATA.ags[id].n)+'</option>').join('');
-    $('#vr').innerHTML=tbl(['المندوب (اسم الورك بوك)','ببسي أسبوعي','ليز أسبوعي','المندوب في حركة مربح','المطابقة'],IV.map((r,j)=>tr([esc(r.name),r.p?sm(r.p):'—',r.l?sm(r.l):'—','<select data-v="'+j+'">'+opt(AS[j][0])+'</select>','<span class="'+(AS[j][2]||AS[j][1]>=.8?'g':'m')+'">'+(AS[j][2]?AS[j][2]+' عميل مشترك':Math.round(AS[j][1]*100)+'% اسم')+'</span>'])))+(()=>{const un=ids.filter(a=>a!=='0'&&!AS.some(x=>x[0]===a)).map(a=>DATA.ags[a].n);return un.length?'<p class="sub">مندوبون بلا مسار بالهيكلية: '+un.map(esc).join('، ')+'</p>':''})()+'<div class="bar"><button class="p" id="vok">اعتماد وحفظ</button><span id="vm" class="sub"></span></div>';
+    const AS=autoM(IV),ids=Object.keys(registry),opt=s=>'<option value="">— تجاهل —</option>'+ids.map(id=>'<option value="'+id+'"'+(id===s?' selected':'')+'>'+esc(registry[id].n)+'</option>').join('');
+    $('#vr').innerHTML=tbl(['المندوب (اسم الورك بوك)','ببسي أسبوعي','ليز أسبوعي','المندوب في حركة مربح','المطابقة'],IV.map((r,j)=>tr([esc(r.name),r.p?sm(r.p):'—',r.l?sm(r.l):'—','<select data-v="'+j+'">'+opt(AS[j][0])+'</select>','<span class="'+(AS[j][2]||AS[j][1]>=.8?'g':'m')+'">'+(AS[j][2]?AS[j][2]+' عميل مشترك':Math.round(AS[j][1]*100)+'% اسم')+'</span>'])))+(()=>{const un=ids.filter(a=>a!=='0'&&!AS.some(x=>x[0]===a)).map(a=>registry[a].n);return un.length?'<p class="sub">مندوبون بلا مسار بالهيكلية: '+un.map(esc).join('، ')+'</p>':''})()+'<div class="bar"><button class="p" id="vok">اعتماد وحفظ</button><span id="vm" class="sub"></span></div>';
     $('#vok').onclick=async()=>{SET.v=SET.v||{};SET.am=SET.am||{};let n=0;
       IV.forEach((r,j)=>{const id=document.querySelector('[data-v="'+j+'"]').value;if(!id)return;SET.am[r.name]=id;SET.team[id]='pre';SET.v[id]={p:r.p||[0,0,0,0,0,0],l:r.l||null,r:r.ids};n++});
       SET.vat=new Date().toISOString().slice(0,10);
