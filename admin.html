@@ -96,7 +96,7 @@ function buildPerfV5(data,settings){
  used.set(perfId,id);
  ags[id]={n:r.name,s:r.s,w:r.w,code:mapped?.code||r.id,g:'sales',perfId};
  const k=r.d+'|'+id;if(ag[k])throw Error('مطابقة أكثر من سجل أداء إلى نفس المندوب والتاريخ: '+r.name);
- ag[k]={p:r.p,j:r.j,a:r.a,c:r.c,v:r.v,o:r.o,inPlan:r.inPlan,outPlan:r.outPlan};
+ ag[k]={p:r.p,j:r.j,a:r.a,c:r.c,v:r.v,o:Number(r.o||0)+Number(r.outPlan||0),inPlan:r.inPlan,outPlan:r.outPlan};
  }
  return {ags,ag,warnings,wh:[...new Set(Object.values(ags).map(a=>a.w))].join('، '),at:perf.at};
 }
